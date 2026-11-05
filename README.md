@@ -127,12 +127,18 @@ Lookup order, first found wins: `--config FILE`, then `-p NAME` (personal folder
 | cookie values (names kept) | `cookie-0001` | extra `cookies` |
 | session ids | `session-0001` | extras `sessions`, `jsessionid` |
 | user accounts (render log, login forms, JCR audit, user nodes, LDAP paths, messages) | `account-0001` | extra `users` |
+| personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) | `value-0001` | extra `params` |
+| hosts in `http(s)://` URLs outside Jahia, its dependencies and the standards they use | `host-0001.example.invalid` | extra `urlhosts` |
 | every e-mail | `user-0001@example.invalid` | extra `emails` |
 | UUIDs (JCR ids, jExperience profiles) | `00000000-0000-4000-8000-000000000001` | extra `uuids` |
 
 Every format with a real before/after example: **[docs/FORMATS.md](docs/FORMATS.md)**.
 
+**Page and file names**, under `/sites/<key>/`, stay by default: which page fails is usually the answer. With `--paths` each content segment becomes a stable `seg-NNNN`, keeping the structure, Jahia folders (`home`, `files`, `contents`…), `j:`/`jcr:` names and the file extension: `/sites/site-0001/files/seg-0003/seg-0004.pdf`.
+
 **Extras are on by default.** Forgetting to ask for a session id or a visitor's e-mail must not leak it. Turn one off only when you need the value and know where the file goes: `-w uuids` or a `[without]` section; the report then shows a `CHECK:` line.
+
+The hosts kept visible in URLs are listed in [src/main/resources/public-hosts.txt](src/main/resources/public-hosts.txt), built from the URLs in the Jahia code and the domains of its dependencies. Shared hosting domains (`amazonaws.com`, `github.io`, `atlassian.net`…) are never listed: a customer can own a subdomain there.
 
 Kept on purpose: Jahia versions ([list](src/main/resources/jahia-versions.txt), plus artifact names such as `jahia-impl-8.2.2.3.jar`), built-in accounts (`guest`, `root`, `system`, `anonymous`, `null`), built-in sites (`systemsite`, `templates`, `all`), Java package names and object references (`JahiaUserImpl@e7b199f8`). A real address equal to a listed version (for example `8.1.1.1`) stays visible; the report counts them.
 
@@ -169,6 +175,7 @@ anonymize-logs [-p NAME | -c FILE] [options] FILE|DIR...
   -k, --keep REGEX       never replace these addresses }
       --terms-file FILE  more terms, one per line
       --join             several inputs into one output
+      --paths            also replace page and file names under /sites/<key>/
   -j, --threads N        worker threads (default: cores, max 8); -j 1 reproducible numbering
       --style token      <ip-0001> instead of documentation addresses
       --no-hosts, --no-mails, --no-sites, --no-default-domains, --version-list FILE, --no-version-list
@@ -203,6 +210,7 @@ In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh th
 | `src/main/java/.../Config.java` | profile lookup and parsing |
 | `src/main/java/.../Anonymizer.java` | rules, placeholders, statistics |
 | `src/main/java/.../Ip.java` | strict IPv4/IPv6 parsing and formatting, no DNS |
+| `src/main/resources/public-hosts.txt` | hosts kept visible in URLs: Jahia, its dependencies, standards |
 | `src/main/resources/jahia-versions.txt` | Jahia versions never taken for addresses: released ones and the numbered milestones of `Jahia/jahia-private` |
 | `src/test/java/...` | `AnonymizerTest` (rules), `AuditRegressionTest` (one test per leak found), `MainTest` (end to end), `ConfigTest` (profiles), `FormatsDocTest` (docs) |
 | `docs/` | `FORMATS.md` and the script and examples that generate it |

@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Extra `params` (on by default): personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) become `value-NNNN`.
+- Extra `urlhosts` (on by default): hosts in `http(s)://` URLs, also URL-encoded, become `host-NNNN` unless they belong to Jahia, its dependencies or the standards they use (`public-hosts.txt`, built from the Jahia code and its dependencies). Shared hosting domains are never kept.
+- Option `--paths`: page and file names under `/sites/<key>/` become `seg-NNNN`, keeping the structure, Jahia folders and file extensions. Off by default.
+
 ## [1.0.0] - 2026-11-05
 
 First release: anonymise Jahia logs and Datadog exports before they leave the customer's environment. Fixes made during development are in the git history, not here.

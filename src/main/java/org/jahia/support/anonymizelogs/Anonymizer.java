@@ -149,6 +149,8 @@ public final class Anonymizer {
         x.put("jsessionid", ";jsessionid= / JSESSIONID= values -> session-NNNN");
         x.put("users", "user=[..], username=, login=, Session user:, Remote user:, user@default: (JCR audit), for user X, "
                 + "/users/... paths -> account-NNNN");
+        x.put("params", "personal URL and JSON values (q, search, firstname, lastname, phone, address, city, message...) -> value-NNNN");
+        x.put("urlhosts", "hosts in http(s) URLs outside the public list (Jahia, its dependencies, standards) -> host-NNNN");
         x.put("emails", "every e-mail, not only the listed domains -> user-NNNN@example.invalid");
         x.put("uuids", "UUIDs (JCR identifiers, jExperience profile ids) -> stable placeholder UUID");
         EXTRA = java.util.Collections.unmodifiableMap(x);
@@ -220,6 +222,63 @@ public final class Anonymizer {
     /* '%' is in the lookbehind as well as in the local part, or each '%' of a URL-encoded blob starts a new scan. */
     static final Pattern X_ANY_MAIL = Pattern.compile("(?<![\\w.+%-])([\\w.+%-]+" + AT + "[\\w-]+(?:\\.[\\w-]+){1,32})", FLAGS);
     /* Only hex digits around are refused: a UUID often follows a dash in a path (Newsletter-2026-<uuid>/). */
+    /* Personal values. Generic keys such as "name" or "text" are left out: Jahia uses them for node names. */
+    static final String PERSONAL_KEYS = "(?:q|query|search|searchterm|keywords?|firstname|first_name|lastname|last_name|fullname"
+            + "|full_name|surname|phone|telephone|tel|mobile|address|street|zip|zipcode|postcode|postal_code|city|birthdate"
+            + "|date_of_birth|dob|message|comment)";
+    static final Pattern X_PARAM_URL = Pattern.compile("(?i)([?&;]" + PERSONAL_KEYS + "=)([^&\\s\"'#]+)", ASCII);
+    static final Pattern X_PARAM_JSON = Pattern.compile(
+            "(?i)((?:\\\\?\"){1,2}" + PERSONAL_KEYS + "(?:\\\\?\"){1,2}\\s*:\\s*(?:\\\\?\"){1,2})([^\"\\\\]+)", ASCII);
+    /** A host in an http(s) URL, also URL-encoded (https%3A%2F%2Fhost). */
+    static final Pattern X_URL_HOST = Pattern.compile("(?i)(https?(?:://|%3A%2F%2F))([A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,})", ASCII);
+    /** Kept visible by urlhosts: plain entries match subdomains, "=host" entries match exactly. See public-hosts.txt. */
+    static final Set<String> PUBLIC_HOST_SUFFIXES = new HashSet<>();
+    static final Set<String> PUBLIC_HOSTS_EXACT = new HashSet<>();
+
+    static {
+        try (java.io.InputStream in = Anonymizer.class.getResourceAsStream("/public-hosts.txt")) {
+            if (in == null) {
+                throw new IllegalStateException("public-hosts.txt missing from the jar");
+            }
+            for (String l : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+                String t = l.strip().toLowerCase(Locale.ROOT);
+                if (t.isEmpty() || t.startsWith("#")) {
+                    continue;
+                }
+                if (t.startsWith("=")) {
+                    PUBLIC_HOSTS_EXACT.add(t.substring(1));
+                } else {
+                    PUBLIC_HOST_SUFFIXES.add(t);
+                }
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot read public-hosts.txt", e);
+        }
+    }
+
+    static boolean isPublicHost(String host) {
+        String h = host.toLowerCase(Locale.ROOT);
+        if (PUBLIC_HOSTS_EXACT.contains(h)) {
+            return true;
+        }
+        for (int i = h.indexOf('.'), from = 0; from >= 0; from = i < 0 ? -1 : i + 1, i = h.indexOf('.', from)) {
+            if (PUBLIC_HOST_SUFFIXES.contains(h.substring(from))) {
+                return true;
+            }
+            if (i < 0) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    /** Option --paths: the path under /sites/<key>/ in URLs and JCR paths, segment by segment. */
+    static final Pattern X_SITE_PATH = Pattern.compile("(/sites/[^/\\s\"'?#\\[\\],;]+)((?:/[^/\\s\"'?#\\[\\],;]+)+)", FLAGS);
+    /** Jahia structure, not content: kept so the shape of the path stays readable. */
+    static final Set<String> STRUCTURAL_SEGMENTS = Set.of("home", "contents", "files", "groups", "users", "templates", "portlets",
+            "modules", "mounts", "categories", "j:acl", "base");
+    static final Pattern FILE_EXTENSION = Pattern.compile("\\.[A-Za-z0-9]{1,5}$", ASCII);
+
     static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F])" + UUID_RE + "(?![0-9a-fA-F])", ASCII);
     static final String UUID_PLACEHOLDER = "00000000-0000-4000-8000-%012d";
 
@@ -323,6 +382,8 @@ public final class Anonymizer {
         public List<String> keep = new ArrayList<>();
         public Set<String> versions = new HashSet<>(JAHIA_VERSIONS);
         public boolean tokenStyle;
+        /** Replace page and file names under /sites/<key>/ (off by default: they are what a diagnosis needs). */
+        public boolean paths;
 
         /**
          * Effective domain list: given ones first, then the built-ins not already listed. Common spellings
@@ -428,6 +489,8 @@ public final class Anonymizer {
     final Named cookies;
     final Named accounts;
     final Named uuids;
+    final Named values;
+    final Named segments;
     /** Counters of THIS instance; a parallel run merges the workers' counters at the end. */
     final Stats st = new Stats();
     /** Terms that would also rewrite placeholders or the words the rules look for. */
@@ -448,6 +511,7 @@ public final class Anonymizer {
         int knownVersion;
         int lineVersion;
         int versionLike;
+        int paths;
         final Set<String> termForms = new TreeSet<>();
         final Set<String> lineSamples = new TreeSet<>();
         final Set<String> versionSamples = new TreeSet<>();
@@ -466,6 +530,7 @@ public final class Anonymizer {
             knownVersion += o.knownVersion;
             lineVersion += o.lineVersion;
             versionLike += o.versionLike;
+            paths += o.paths;
             termForms.addAll(o.termForms);
             lineSamples.addAll(o.lineSamples);
             versionSamples.addAll(o.versionSamples);
@@ -515,6 +580,8 @@ public final class Anonymizer {
         this.cookies = new Named("cookie-%04d", true);
         this.accounts = new Named("account-%04d", true);
         this.uuids = new Named(UUID_PLACEHOLDER);
+        this.values = new Named("value-%04d", true);
+        this.segments = new Named("seg-%04d", true);
         this.termWarnings = new ArrayList<>();
         for (String t : s.terms) {
             String lt = t.toLowerCase(Locale.ROOT);
@@ -619,6 +686,8 @@ public final class Anonymizer {
         this.cookies = p.cookies;
         this.accounts = p.accounts;
         this.uuids = p.uuids;
+        this.values = p.values;
+        this.segments = p.segments;
         this.termWarnings = p.termWarnings;
         for (String a : extras) {
             st.extra.put(a, 0);
@@ -642,6 +711,8 @@ public final class Anonymizer {
         m.put("cookie", cookies.map);
         m.put("account", accounts.map);
         m.put("uuid", uuids.map);
+        m.put("value", values.map);
+        m.put("segment", segments.map);
         return m;
     }
 
@@ -681,6 +752,9 @@ public final class Anonymizer {
         // "term-0001orization:" and the token after it would no longer be recognised.
         for (String name : extras) {
             line = extra(name, line, lower);
+        }
+        if (settings.paths && lower.contains("/sites/")) {
+            line = scrubPaths(line);
         }
         if (termRe != null) {
             line = scrubTerms(line);
@@ -735,6 +809,25 @@ public final class Anonymizer {
                 return line;
             case "uuids":
                 return hasUuidShape(line) ? sub(name, X_UUID, line, r -> uuid(r.group())) : line;
+            case "params":
+                if (lower.indexOf('=') >= 0) {
+                    line = sub(name, X_PARAM_URL, line, r -> r.group(1) + value(r.group(2)));
+                }
+                if (lower.indexOf('"') >= 0) {
+                    line = sub(name, X_PARAM_JSON, line, r -> r.group(1) + value(r.group(2)));
+                }
+                return line;
+            case "urlhosts":
+                if (!lower.contains("://") && !lower.contains("%3a%2f%2f")) {
+                    return line;
+                }
+                return sub(name, X_URL_HOST, line, r -> {
+                    String host = r.group(2);
+                    if (host.toLowerCase(Locale.ROOT).endsWith("example.invalid") || isPublicHost(host)) {
+                        return r.group();
+                    }
+                    return r.group(1) + hosts.get(host);
+                });
             default:
                 throw new IllegalStateException(name);
         }
@@ -757,7 +850,42 @@ public final class Anonymizer {
     }
 
     /** A value an earlier rule already replaced (JSESSIONID= is seen by cookies, sessions and jsessionid). */
-    static final Pattern PLACEHOLDER = Pattern.compile("(?:session|cookie|account|term|site)-\\d{4,}|.*@example\\.invalid");
+    static final Pattern PLACEHOLDER = Pattern.compile("(?:session|cookie|account|term|site|value|seg)-\\d{4,}|.*@example\\.invalid");
+
+    private String value(String v) {
+        return PLACEHOLDER.matcher(v).matches() || "<redacted>".equals(v) ? v : values.get(v);
+    }
+
+    /** Option --paths: replaces each content segment under /sites/<key>/, keeping structure and file extension. */
+    private String scrubPaths(String line) {
+        Matcher m = X_SITE_PATH.matcher(line);
+        StringBuilder out = new StringBuilder();
+        int n = 0;
+        while (m.find()) {
+            StringBuilder p = new StringBuilder(m.group(1));
+            for (String seg : m.group(2).substring(1).split("/", -1)) {
+                p.append('/').append(segment(seg));
+            }
+            n++;
+            m.appendReplacement(out, Matcher.quoteReplacement(p.toString()));
+        }
+        m.appendTail(out);
+        st.paths += n;
+        return out.toString();
+    }
+
+    private String segment(String seg) {
+        String lower = seg.toLowerCase(Locale.ROOT);
+        if (seg.isEmpty() || STRUCTURAL_SEGMENTS.contains(lower) || seg.startsWith("j:") || seg.startsWith("jcr:")
+                || PLACEHOLDER.matcher(seg).matches() || seg.startsWith("00000000-0000-4000-8000-")) {
+            return seg;
+        }
+        Matcher ext = FILE_EXTENSION.matcher(seg);
+        if (ext.find() && ext.start() > 0) {
+            return segments.get(seg.substring(0, ext.start())) + seg.substring(ext.start());
+        }
+        return segments.get(seg);
+    }
 
     private String session(String v) {
         return "null".equalsIgnoreCase(v) || PLACEHOLDER.matcher(v).matches() ? v : sessions.get(v);

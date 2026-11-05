@@ -1,0 +1,100 @@
+# Hosts kept visible in URLs by the "urlhosts" extra: Jahia, its dependencies and the standards they use.
+# Every other host found in an http(s):// URL becomes host-NNNN.example.invalid.
+#
+# A plain entry matches the host and its subdomains (apache.org keeps maven.apache.org).
+# An entry starting with "=" matches that exact host only.
+#
+# Sources (2026-11-05):
+#   - http(s) URLs in the code and resources of Jahia/jahia-private (89 hosts, examples removed)
+#   - groupIds of the dependencies declared in its pom.xml files, as domains (org.apache -> apache.org)
+#   - technical hosts seen in real Jahia node logs (JSON taglib namespace, Atmosphere, UA library)
+#
+# NEVER add a shared hosting domain as a plain entry: a customer can own a subdomain there and its
+# name would leak. Excluded on purpose: amazonaws.com (S3 buckets), cloudfront.net, github.io,
+# atlassian.net, auth0.com, google.com (docs, drive), azurewebsites.net, herokuapp.com, sharepoint.com.
+
+# ---- Jahia
+jahia.org
+=jahia-confluence.atlassian.net
+
+# ---- standards and specifications
+w3.org
+jcp.org
+ietf.org
+iso.org
+purl.org
+xml.org
+json.org
+yaml.org
+osgi.org
+owasp.org
+mitre.org
+gnu.org
+wikipedia.org
+user-agent-string.info
+
+# ---- Java platform, build and repositories
+sun.com
+oracle.com
+java.net
+maven.org
+sonatype.org
+apache.org
+apache-extras.org
+eclipse.org
+glassfish.org
+codehaus.org
+sourceforge.net
+sf.net
+github.com
+=code.google.com
+=www.google.com
+googlecode.com
+
+# ---- libraries used by Jahia
+springframework.org
+hibernate.org
+jboss.org
+ops4j.org
+fasterxml.com
+gwtproject.org
+terracotta.org
+tuckey.org
+slf4j.org
+quartz-scheduler.org
+drools.org
+kie.org
+jbpm.org
+mvel.org
+antlr.org
+dom4j.org
+atmosphere.org
+async-io.org
+atg.com
+graphql-java.com
+graphql-java-kickstart.com
+extjs.com
+htmlparser.net
+im4java.org
+jodconverter.org
+jgroups.org
+jcraft.com
+jruby.org
+outerj.org
+reactivex.io
+reactivestreams.org
+thoughtworks.com
+l3s.de
+ibm.com
+microsoft.com
+mariadb.org
+mysql.com
+postgresql.org
+
+# ---- test libraries (seen in stack traces of test runs)
+hamcrest.org
+mockito.org
+testng.org
+assertj.org
+awaitility.org
+xmlunit.org

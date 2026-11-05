@@ -90,6 +90,8 @@ public final class Main {
             "  -k, --keep REGEX       never replace addresses matching this; repeatable",
             "      --terms-file FILE  extra terms, one per line",
             "      --join             several inputs into ONE output (default: one output per input)",
+            "      --paths            also replace page and file names under /sites/<key>/ (seg-NNNN,",
+            "                         structure and extensions kept); off by default",
             "  -j, --threads N        worker threads (default: cores, max 8). With N > 1 placeholder numbers",
             "                         follow the workers, not the file order; -j 1 is reproducible",
             "      --style token      <ip-0001> instead of documentation addresses (default: doc)",
@@ -140,6 +142,8 @@ public final class Main {
         boolean noVersionList;
         /** Several inputs into ONE output (the old behaviour) instead of one output per input. */
         boolean join;
+        /** Replace page and file names under /sites/<key>/ too. */
+        boolean paths;
         /** Worker threads for pass 2; 1 keeps the sequential, reproducible numbering. */
         int threads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
     }
@@ -190,6 +194,7 @@ public final class Main {
                 case "--no-sites": a.noSites = true; break;
                 case "--no-version-list": a.noVersionList = true; break;
                 case "--join": a.join = true; break;
+                case "--paths": a.paths = true; break;
                 case "-r": case "--report": break; // report is on by default, kept for old scripts
                 default:
                     if (value == null) {
@@ -315,6 +320,7 @@ public final class Main {
         s.mails = !a.noMails;
         s.sites = !a.noSites;
         s.tokenStyle = "token".equals(a.style);
+        s.paths = a.paths;
         if (a.noVersionList) {
             s.versions.clear();
         }
@@ -734,6 +740,7 @@ public final class Main {
             e.println("domains     : " + String.join(", ", an.domains));
             e.println("terms       : " + terms.size() + " listed");
             e.println("extras      : " + (an.settings.without.isEmpty() ? "all" : "all except " + String.join(", ", an.settings.without)));
+            e.println("page names  : " + (an.settings.paths ? "replaced (--paths), " + st.paths + " paths" : "kept (use --paths to replace them)"));
             e.println();
             e.println(String.format("addresses   : %-6d distinct, %d occurrences", an.pool.map.size(), st.v4 + st.v6));
             e.println(String.format("hostnames   : %-6d distinct, %d occurrences", an.hosts.map.size(), st.hosts));

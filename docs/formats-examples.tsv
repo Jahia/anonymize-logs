@@ -29,3 +29,6 @@ Users	messages	Login failed for user jdoe: [LDAP: error code 49] Cannot find use
 Users	user nodes, LDAP provider	/users/ab/cd/ef/jdoe/files /users/providers/ldap.acme/cj/fe/hg/msmith
 Users	built-in accounts and Java objects stay	user=[guest] user=[root] user=org.jahia.services.usermanager.JahiaUserImpl@e7b199f8
 UUIDs	JCR identifiers	node 123e4567-e89b-12d3-a456-426614174000 again 123E4567-E89B-12D3-A456-426614174000
+URLs	personal parameters	GET /search?q=jean+dupont&lang=fr&firstname=Jean&page=2
+URLs	personal values in JSON	form {"lastname":"Dupont","city":"Bruxelles","newsletter":"yes"}
+URLs	hosts outside Jahia and its dependencies	see https://intranet.customer-corp.net/x http://www.w3.org/2001/XMLSchema https://client-prod.s3.amazonaws.com/f.zip
