@@ -49,6 +49,13 @@ class ConfigTest {
     }
 
     @Test
+    void paramsSectionIsRead() throws IOException {
+        Path f = tmp.resolve("p.conf");
+        Files.writeString(f, "[params]\n# campaign\nacme_*\nutm_campaign\n");
+        assertEquals(java.util.List.of("acme_*", "utm_campaign"), Config.read(f).get("params"));
+    }
+
+    @Test
     void profileNameMustNotBeAPath() {
         assertThrows(Config.UsageException.class, () -> Config.find(null, "../etc/x"));
     }

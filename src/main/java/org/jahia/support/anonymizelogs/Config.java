@@ -23,11 +23,12 @@ import java.util.stream.Stream;
  * [also]      legacy, accepted and ignored: extras are on by default
  * [sites]     extra site keys
  * [keep]      regex of addresses never to replace
+ * [params]    query parameter names whose value is replaced, '*' as wildcard (acme_*)
  * </pre>
  */
 final class Config {
 
-    static final List<String> SECTIONS = List.of("domains", "terms", "without", "also", "sites", "keep");
+    static final List<String> SECTIONS = List.of("domains", "terms", "without", "also", "sites", "keep", "params");
 
     final Path path;
     final Map<String, List<String>> values = new LinkedHashMap<>();
@@ -255,6 +256,11 @@ final class Config {
             "",
             "[keep]",
             "# Regex of addresses that must stay visible, e.g. ^10\\.",
+            "",
+            "[params]",
+            "# Query parameters whose value becomes value-NNNN, '*' as wildcard (campaign tracking, for example).",
+            "# acme_*",
+            "# utm_campaign",
             "");
 
     /** Bad input from the user: printed without a stack trace, exit code 2. */

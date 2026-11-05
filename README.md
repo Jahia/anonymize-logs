@@ -102,6 +102,11 @@ production-acme
 
 [keep]
 # regex of addresses that must stay visible, e.g. ^10\.
+
+[params]
+# query parameters whose value becomes value-NNNN, '*' as wildcard (campaign tracking)
+acme_*
+utm_campaign
 ```
 
 Good terms:
@@ -119,7 +124,8 @@ Lookup order, first found wins: `--config FILE`, then `-p NAME` (personal folder
 
 | Category | Becomes | When |
 |---|---|---|
-| IPv4, IPv6 | `192.0.2.1` (RFC 5737), then `198.18.0.1`; `2001:db8::1` | always |
+| IPv4, IPv6 | `192.0.2.1` (RFC 5737), then `198.18.0.1`; `2001:db8::1`; `::ffff:192.0.2.1` for an IPv4-mapped address | always |
+| truncated IPv4 at the end of a capture field (haproxy `,51.103.104.\|`, or `,51.103.104\|` right after another address) | `ipprefix-0001` | always |
 | host names under a listed domain | `host-0001.example.invalid` | always (built-in: `jahia.com`, `cloud.jahia.com`, `datadoghq.*`) |
 | site keys (`/sites/<key>`, `siteKey=`, derived names) | `site-0001` | always, found automatically |
 | profile terms | `term-0001` | with a profile or `-t` |
@@ -127,20 +133,21 @@ Lookup order, first found wins: `--config FILE`, then `-p NAME` (personal folder
 | cookie values (names kept) | `cookie-0001` | extra `cookies` |
 | session ids | `session-0001` | extras `sessions`, `jsessionid` |
 | user accounts (render log, login forms, JCR audit, user nodes, LDAP paths, messages) | `account-0001` | extra `users` |
-| personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) | `value-0001` | extra `params` |
-| hosts in `http(s)://` URLs outside Jahia, its dependencies and the standards they use | `host-0001.example.invalid` | extra `urlhosts` |
+| personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) and click ids (`fbclid`, `gclid`, `msclkid`…) | `value-0001` | extra `params` |
+| hosts in `http(s)://` URLs and in host headers (`host:`, `x-forwarded-host:`, `cookieDomain=`) outside Jahia, its dependencies and the standards they use | `host-0001.example.invalid` | extra `urlhosts` |
+| query parameters listed in `[params]` (`acme_*`), or all of them with `--all-params` (names kept, the value runs up to the next `&`, a `#` included) | `value-0001` | profile / option |
 | every e-mail | `user-0001@example.invalid` | extra `emails` |
 | UUIDs (JCR ids, jExperience profiles) | `00000000-0000-4000-8000-000000000001` | extra `uuids` |
 
 Every format with a real before/after example: **[docs/FORMATS.md](docs/FORMATS.md)**.
 
-**Page and file names**, under `/sites/<key>/`, stay by default: which page fails is usually the answer. With `--paths` each content segment becomes a stable `seg-NNNN`, keeping the structure, Jahia folders (`home`, `files`, `contents`…), `j:`/`jcr:` names and the file extension: `/sites/site-0001/files/seg-0003/seg-0004.pdf`.
+**Page and file names** stay by default: which page fails is usually the answer. With `--paths`, under `/sites/<key>/`, in render URLs without it (`/cms/render/live/fr/…`, the site being resolved by the server name), and in request paths of error dumps (`URL: /…`, `resource: /…`) HTTP request lines (`GET /de/… HTTP/1.1`, vanity URLs included) and full URLs whose host is not public (referers), each content segment becomes a stable `seg-NNNN`, keeping the structure, Jahia folders (`home`, `files`, `contents`…), `j:`/`jcr:` names and the file extension: `/sites/site-0001/files/seg-0003/seg-0004.pdf`.
 
 **Extras are on by default.** Forgetting to ask for a session id or a visitor's e-mail must not leak it. Turn one off only when you need the value and know where the file goes: `-w uuids` or a `[without]` section; the report then shows a `CHECK:` line.
 
 The hosts kept visible in URLs are listed in [src/main/resources/public-hosts.txt](src/main/resources/public-hosts.txt), built from the URLs in the Jahia code and the domains of its dependencies. Shared hosting domains (`amazonaws.com`, `github.io`, `atlassian.net`…) are never listed: a customer can own a subdomain there.
 
-Kept on purpose: Jahia versions ([list](src/main/resources/jahia-versions.txt), plus artifact names such as `jahia-impl-8.2.2.3.jar`), built-in accounts (`guest`, `root`, `system`, `anonymous`, `null`), built-in sites (`systemsite`, `templates`, `all`), Java package names and object references (`JahiaUserImpl@e7b199f8`). A real address equal to a listed version (for example `8.1.1.1`) stays visible; the report counts them.
+Kept on purpose: browser versions in User-Agent headers (`Chrome/99.0.100.51`), HTTP quality values (`;q=0.9`), Jahia versions ([list](src/main/resources/jahia-versions.txt), plus artifact names such as `jahia-impl-8.2.2.3.jar`), built-in accounts (`guest`, `root`, `system`, `anonymous`, `null`), built-in sites (`systemsite`, `templates`, `all`), Java package names and object references (`JahiaUserImpl@e7b199f8`). A real address equal to a listed version (for example `8.1.1.1`) stays visible; the report counts them.
 
 Placeholder addresses come from ranges that are never routed: the 762 documentation addresses of RFC 5737, then `198.18.0.0/15` (RFC 2544), then `<ip-NNNN>` tokens. Private ranges are never used, so a placeholder cannot be mistaken for a real internal address of the cluster.
 
@@ -176,6 +183,7 @@ anonymize-logs [-p NAME | -c FILE] [options] FILE|DIR...
       --terms-file FILE  more terms, one per line
       --join             several inputs into one output
       --paths            also replace page and file names under /sites/<key>/
+      --all-params       replace the value of every query parameter (names kept)
   -j, --threads N        worker threads (default: cores, max 8); -j 1 reproducible numbering
       --style token      <ip-0001> instead of documentation addresses
       --no-hosts, --no-mails, --no-sites, --no-default-domains, --version-list FILE, --no-version-list

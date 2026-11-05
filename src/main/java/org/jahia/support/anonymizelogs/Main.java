@@ -64,6 +64,7 @@ public final class Main {
             "    [without]          extra categories to turn off (all on by default)",
             "    [sites]            extra site keys not seen under /sites/",
             "    [keep]             regex of addresses never to replace, one per line",
+            "    [params]           query parameters whose value is replaced, '*' as wildcard (acme_*)",
             "",
             "  Built-in domains, always added: " + String.join(", ", Anonymizer.DEFAULT_DOMAINS),
             "  Command-line -d / -t / -s / -w / -k are ADDED to the file, never replace it.",
@@ -90,8 +91,9 @@ public final class Main {
             "  -k, --keep REGEX       never replace addresses matching this; repeatable",
             "      --terms-file FILE  extra terms, one per line",
             "      --join             several inputs into ONE output (default: one output per input)",
-            "      --paths            also replace page and file names under /sites/<key>/ (seg-NNNN,",
+            "      --paths            also replace page and file names under /sites/<key>/ and in /cms/render URLs (seg-NNNN,",
             "                         structure and extensions kept); off by default",
+            "      --all-params       replace the value of every query parameter (value-NNNN, names kept); off by default",
             "  -j, --threads N        worker threads (default: cores, max 8). With N > 1 placeholder numbers",
             "                         follow the workers, not the file order; -j 1 is reproducible",
             "      --style token      <ip-0001> instead of documentation addresses (default: doc)",
@@ -144,6 +146,7 @@ public final class Main {
         boolean join;
         /** Replace page and file names under /sites/<key>/ too. */
         boolean paths;
+        boolean allParams;
         /** Worker threads for pass 2; 1 keeps the sequential, reproducible numbering. */
         int threads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
     }
@@ -195,6 +198,7 @@ public final class Main {
                 case "--no-version-list": a.noVersionList = true; break;
                 case "--join": a.join = true; break;
                 case "--paths": a.paths = true; break;
+                case "--all-params": a.allParams = true; break;
                 case "-r": case "--report": break; // report is on by default, kept for old scripts
                 default:
                     if (value == null) {
@@ -321,6 +325,8 @@ public final class Main {
         s.sites = !a.noSites;
         s.tokenStyle = "token".equals(a.style);
         s.paths = a.paths;
+        s.allParams = a.allParams;
+        s.params.addAll(conf.get("params"));
         if (a.noVersionList) {
             s.versions.clear();
         }

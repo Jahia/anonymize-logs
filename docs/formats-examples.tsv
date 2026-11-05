@@ -5,6 +5,7 @@ Addresses	IPv4	login from 85.12.34.56
 Addresses	IPv4 at a sentence end, in a range, after _	refused from 85.12.34.56. range 10.0.0.1-10.0.0.9 client_10.20.30.40
 Addresses	IPv4 glued to a word (Datadog)	switch ON10.160.0.4 Remote host: 10.1.2.3Remote address:
 Addresses	IPv4 zero-padded	upstream 010.001.002.003 down
+Addresses	haproxy: IPv4-mapped client, truncated X-Forwarded-For	::ffff:85.12.34.56:26185 {Mozilla/5.0|::ffff:85.12.34.56,51.103.104.|portal.acme.com} {Mozilla/5.0|2a01:4f8::1,51.103.104|-}
 Addresses	AWS internal host name	host ip-10-0-12-34.eu-west-1.compute.internal
 Addresses	IPv6, compressed, glued	from 2a01:4f8:c0c:1234::1 X-Forwarded-For:fe80::1 Remote host: 2a01:4f8::7334Remote address:
 Addresses	Jahia versions stay	Jahia 8.2.3.2 jahia-impl-8.2.2.3.jar v8.2.3.1 patches/groovy/8.1.1.2-01-update.groovy
@@ -30,5 +31,7 @@ Users	user nodes, LDAP provider	/users/ab/cd/ef/jdoe/files /users/providers/ldap
 Users	built-in accounts and Java objects stay	user=[guest] user=[root] user=org.jahia.services.usermanager.JahiaUserImpl@e7b199f8
 UUIDs	JCR identifiers	node 123e4567-e89b-12d3-a456-426614174000 again 123E4567-E89B-12D3-A456-426614174000
 URLs	personal parameters	GET /search?q=jean+dupont&lang=fr&firstname=Jean&page=2
+URLs	ad click ids, campaign parameters stay	https://www.example-shop.com/offre?fbclid=PAZXh0bgNhZW0&gclid=Cj0KCQiA&utm_medium=paid
+URLs	host headers of a request dump	Request headers: host: www.customer-corp.fr x-forwarded-host: www.customer-corp.fr x-dynatrace-application: v=2;cookieDomain=customer-corp.fr
 URLs	personal values in JSON	form {"lastname":"Dupont","city":"Bruxelles","newsletter":"yes"}
 URLs	hosts outside Jahia and its dependencies	see https://intranet.customer-corp.net/x http://www.w3.org/2001/XMLSchema https://client-prod.s3.amazonaws.com/f.zip

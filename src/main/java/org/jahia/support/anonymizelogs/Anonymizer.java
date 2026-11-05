@@ -55,7 +55,16 @@ public final class Anonymizer {
      * so a glued label ("...7334Remote address:") ends the address.
      */
     static final Pattern RE_IPV6 = Pattern.compile("(?<![\\w])(?<![0-9A-Fa-f:]:)((?:[0-9A-Fa-f]{0,4}:){2,7}"
-            + "(?:[0-9A-Fa-f]{1,4}|(?:\\d{1,3}\\.){3}\\d{1,3})?(?:%[0-9A-Za-z]+)?)(?![0-9A-Fa-f:])", ASCII);
+            + "(?:[0-9A-Fa-f]{1,4}|(?:\\d{1,3}\\.){3}\\d{1,3})?(?:%[0-9A-Za-z]+)?)(?![0-9A-Fa-f:]|\\.\\d)", ASCII);
+    /** IPv4-mapped IPv6 (::ffff:10.1.2.3, haproxy on a dual-stack socket): the IPv4 rule replaces the quad. */
+    static final Pattern RE_V4_MAPPED = Pattern.compile("(?i)^(?:0{0,4}:){2}ffff:(?:\\d{1,3}\\.){3}\\d{1,3}$", ASCII);
+    /*
+     * Truncated address at the end of a capture field (haproxy cuts X-Forwarded-For at the capture length):
+     * ",51.103.104.|". Only between list or field separators, so "version 3.6.0. done" stays.
+     */
+    static final Pattern RE_IPV4_PREFIX = Pattern.compile("(?<=[|,{\"=]|, )(\\d{1,3}(?:\\.\\d{1,3}){1,2}\\.)(?=[|,}\"])"
+            // without the last dot only right after another address of the list (",51.103.104|"): "forms,1.2.3|" stays
+            + "|(?<=(?:\\d|[0-9A-Fa-f]:[0-9A-Fa-f]{0,4}|::[0-9A-Fa-f]{1,4}),)(\\d{1,3}(?:\\.\\d{1,3}){1,2})(?=[|}\"])", ASCII);
     static final Pattern HEX_DIGIT = Pattern.compile("[0-9A-Fa-f]");
     /** AWS internal host names carry the private address: ip-10-0-12-34.eu-west-1.compute.internal. */
     static final Pattern RE_AWS_HOST = Pattern.compile("(?<![\\w-])ip-(\\d{1,3})-(\\d{1,3})-(\\d{1,3})-(\\d{1,3})(?![\\d])",
@@ -69,6 +78,9 @@ public final class Anonymizer {
      */
     static final Pattern VERSION_LEFT = Pattern.compile("(?:\\bversion|\\brelease|\\bv|\\bjahia|\\bbuild)\\s*[:=]?\\s*$", ICASE);
     /** "-SNAPSHOT", "_beta", or a Jahia patch script name: patches/groovy/8.1.1.2-01-update....groovy. */
+    /** User-Agent product tokens: Chrome/99.0.100.51 is a browser version, not an address. */
+    static final Pattern UA_PRODUCT = Pattern.compile("(?:Chrome|Chromium|HeadlessChrome|CriOS|Safari|Firefox|FxiOS|Edg|Edge|EdgA|EdgiOS"
+            + "|OPR|Opera|Version|AppleWebKit|Gecko|Mobile|SamsungBrowser|YaBrowser|Trident|MSIE|Electron)/$", ASCII);
     static final Pattern VERSION_RIGHT = Pattern.compile("[-_][A-Za-z]|-\\d{2}-", FLAGS);
     static final Pattern VERSION_SHAPE = Pattern.compile("(?:7|8|9)\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}", FLAGS);
 
@@ -149,8 +161,10 @@ public final class Anonymizer {
         x.put("jsessionid", ";jsessionid= / JSESSIONID= values -> session-NNNN");
         x.put("users", "user=[..], username=, login=, Session user:, Remote user:, user@default: (JCR audit), for user X, "
                 + "/users/... paths -> account-NNNN");
-        x.put("params", "personal URL and JSON values (q, search, firstname, lastname, phone, address, city, message...) -> value-NNNN");
-        x.put("urlhosts", "hosts in http(s) URLs outside the public list (Jahia, its dependencies, standards) -> host-NNNN");
+        x.put("params", "personal URL and JSON values (q, search, firstname, lastname, phone, address, city, message...) and ad click ids "
+                + "(fbclid, gclid...) -> value-NNNN");
+        x.put("urlhosts", "hosts in http(s) URLs and in host headers (host:, x-forwarded-host:, cookieDomain=) outside the public "
+                + "list (Jahia, its dependencies, standards) -> host-NNNN");
         x.put("emails", "every e-mail, not only the listed domains -> user-NNNN@example.invalid");
         x.put("uuids", "UUIDs (JCR identifiers, jExperience profile ids) -> stable placeholder UUID");
         EXTRA = java.util.Collections.unmodifiableMap(x);
@@ -225,8 +239,12 @@ public final class Anonymizer {
     /* Personal values. Generic keys such as "name" or "text" are left out: Jahia uses them for node names. */
     static final String PERSONAL_KEYS = "(?:q|query|search|searchterm|keywords?|firstname|first_name|lastname|last_name|fullname"
             + "|full_name|surname|phone|telephone|tel|mobile|address|street|zip|zipcode|postcode|postal_code|city|birthdate"
-            + "|date_of_birth|dob|message|comment)";
-    static final Pattern X_PARAM_URL = Pattern.compile("(?i)([?&;]" + PERSONAL_KEYS + "=)([^&\\s\"'#]+)", ASCII);
+            + "|date_of_birth|dob|message|comment"
+            // ad and e-mail click ids: one per visitor and click, so they track a person across sites
+            + "|fbclid|gclid|gbraid|wbraid|dclid|gclsrc|msclkid|ttclid|twclid|igshid|yclid|li_fat_id|epik|sccid|rdt_cid"
+            + "|srsltid|mc_eid|_hsenc|_hsmi|mkt_tok|_kx|vero_id|oly_enc_id|oly_anon_id|wickedid)";
+    // after ? or & only: ";q=0.9" in Accept headers is an HTTP quality value. A value stops at a backslash ("\n" escaped).
+    static final Pattern X_PARAM_URL = Pattern.compile("(?i)([?&]" + PERSONAL_KEYS + "=)([^&\\s\"'#\\\\]+)", ASCII);
     static final Pattern X_PARAM_JSON = Pattern.compile(
             "(?i)((?:\\\\?\"){1,2}" + PERSONAL_KEYS + "(?:\\\\?\"){1,2}\\s*:\\s*(?:\\\\?\"){1,2})([^\"\\\\]+)", ASCII);
     /** A host in an http(s) URL, also URL-encoded (https%3A%2F%2Fhost). */
@@ -274,10 +292,42 @@ public final class Anonymizer {
 
     /** Option --paths: the path under /sites/<key>/ in URLs and JCR paths, segment by segment. */
     static final Pattern X_SITE_PATH = Pattern.compile("(/sites/[^/\\s\"'?#\\[\\],;]+)((?:/[^/\\s\"'?#\\[\\],;]+)+)", FLAGS);
+    /** Render URLs resolved by server name, without /sites/: /cms/render/live/fr/glossary/tag, /cms/render/live/home/x.html.
+     *  Prefix and language (when present) kept. */
+    static final Pattern X_RENDER_PATH = Pattern.compile(
+            "(/cms/(?:render|edit|editframe|contribute|preview)/(?:live|default)"
+            // a URL that goes on with /sites/ is the job of X_SITE_PATH
+            + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)"
+            + "((?:/(?!sites/)[^/\\s\"'?#\\[\\],;]+)+)", FLAGS);
+    /** --paths: request paths of error dumps ("URL: /x", "resource: /x") and HTTP request lines ("GET /x HTTP/1.1"),
+     *  vanity URLs included. Technical areas (/cms, /modules, /gwt, /repository, /engines) are left to the other rules. */
+    static final Pattern X_REQUEST_PATH = Pattern.compile(
+            // "URL:" without a word boundary: request dumps print "\nURL:" with a literal backslash-n
+            "((?:URL:|\\bresource:|\\b(?:GET|POST|PUT|DELETE|HEAD|OPTIONS|PATCH))\\s+)"
+            + "(/(?!cms/|sites/|modules/|gwt/|repository/|engines/|jahia/|files/)[^\\s?#\"'\\\\\\[\\],;]+)", ASCII);
+    /** Host headers of request dumps and tracing agents: the host has no scheme there, so X_URL_HOST misses it. */
+    static final Pattern X_HEADER_HOST = Pattern.compile("(?i)(\\b(?:x-forwarded-host|x-forwarded-server|x-original-host|x-host|host"
+            + "|cookieDomain)\\s*[:=]\\s*)([A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,})(?![\\w.-])", ASCII);
+    /** --all-params: every key. */
+    static final String ANY_QUERY_KEY = "[^=&?\\s\"'#|{}<>;/]+";
+
+    /** --paths: path of a full URL (referer, redirect). Applied only when the host is not a public one. */
+    static final Pattern X_URL_PATH = Pattern.compile(
+            "(?i)(https?://([A-Za-z0-9][A-Za-z0-9.-]*)(?::\\d+)?)"
+            + "(/(?!cms/|sites/|modules/|gwt/|repository/|engines/|jahia/|files/)[^\\s?#\"'\\\\\\[\\],;|{}<>]+)", ASCII);
+    static final Pattern LANGUAGE_SEGMENT = Pattern.compile("[a-z]{2}(?:_[A-Z]{2})?", ASCII);
+
     /** Jahia structure, not content: kept so the shape of the path stays readable. */
     static final Set<String> STRUCTURAL_SEGMENTS = Set.of("home", "contents", "files", "groups", "users", "templates", "portlets",
             "modules", "mounts", "categories", "j:acl", "base");
-    static final Pattern FILE_EXTENSION = Pattern.compile("\\.[A-Za-z0-9]{1,5}$", ASCII);
+    // an extension starts with a letter: ".html", ".do", ".pdf", never ".1" or ".5" (versions inside a name)
+    static final Pattern FILE_EXTENSION = Pattern.compile("\\.[A-Za-z][A-Za-z0-9]{0,4}$", ASCII);
+    /** org.jahia.bin.Render prints the path between brackets, so JCR names with spaces stay in one segment. */
+    static final Pattern X_RENDERED_BRACKET = Pattern.compile("(Rendered \\[)([^\\]\\r\\n]+)(\\])", ASCII);
+    static final Pattern X_SITE_PATH_SPACES = Pattern.compile("(/sites/[^/\\]]+)((?:/[^/\\]?#]+)+)", FLAGS);
+    static final Pattern X_RENDER_PATH_SPACES = Pattern.compile(
+            "(/cms/(?:render|edit|editframe|contribute|preview)/(?:live|default)"
+            + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)((?:/(?!sites/)[^/\\]?#]+)+)", FLAGS);
 
     static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F])" + UUID_RE + "(?![0-9a-fA-F])", ASCII);
     static final String UUID_PLACEHOLDER = "00000000-0000-4000-8000-%012d";
@@ -384,6 +434,10 @@ public final class Anonymizer {
         public boolean tokenStyle;
         /** Replace page and file names under /sites/<key>/ (off by default: they are what a diagnosis needs). */
         public boolean paths;
+        /** Replace the value of every query parameter (off by default: parameters often explain the request). */
+        public boolean allParams;
+        /** More parameter names whose value is replaced; '*' matches any characters (acme_*). From [params]. */
+        public List<String> params = new ArrayList<>();
 
         /**
          * Effective domain list: given ones first, then the built-ins not already listed. Common spellings
@@ -467,6 +521,8 @@ public final class Anonymizer {
     private final Pattern siteRe;
     private final Pattern termRe;
     private final Pattern keepRe;
+    /** --all-params or [params]: null when neither is set. */
+    private final Pattern queryRe;
     /** Extra categories applied, computed once (not per line). */
     private final List<String> extras;
     /** Whether the site pattern has a "long" group (keys of 4+ characters). */
@@ -491,6 +547,7 @@ public final class Anonymizer {
     final Named uuids;
     final Named values;
     final Named segments;
+    final Named prefixes;
     /** Counters of THIS instance; a parallel run merges the workers' counters at the end. */
     final Stats st = new Stats();
     /** Terms that would also rewrite placeholders or the words the rules look for. */
@@ -569,6 +626,7 @@ public final class Anonymizer {
         this.siteIndex = LiteralIndex.of(siteLiteralsByLength);
         this.termIndex = LiteralIndex.of(termLiteralsByLength);
         this.termRe = buildTermRe(s.terms);
+        this.queryRe = queryPattern(s);
         this.keepRe = s.keep.isEmpty() ? null
                 : Pattern.compile(s.keep.stream().map(k -> "(?:" + k + ")").collect(Collectors.joining("|")), FLAGS);
         this.pool = new Pool(s.tokenStyle);
@@ -582,6 +640,7 @@ public final class Anonymizer {
         this.uuids = new Named(UUID_PLACEHOLDER);
         this.values = new Named("value-%04d", true);
         this.segments = new Named("seg-%04d", true);
+        this.prefixes = new Named("ipprefix-%04d");
         this.termWarnings = new ArrayList<>();
         for (String t : s.terms) {
             String lt = t.toLowerCase(Locale.ROOT);
@@ -668,6 +727,7 @@ public final class Anonymizer {
         this.siteRe = p.siteRe;
         this.termRe = p.termRe;
         this.keepRe = p.keepRe;
+        this.queryRe = p.queryRe;
         this.extras = p.extras;
         this.siteHasLong = p.siteHasLong;
         this.domainLiterals = p.domainLiterals;
@@ -688,6 +748,7 @@ public final class Anonymizer {
         this.uuids = p.uuids;
         this.values = p.values;
         this.segments = p.segments;
+        this.prefixes = p.prefixes;
         this.termWarnings = p.termWarnings;
         for (String a : extras) {
             st.extra.put(a, 0);
@@ -713,6 +774,7 @@ public final class Anonymizer {
         m.put("uuid", uuids.map);
         m.put("value", values.map);
         m.put("segment", segments.map);
+        m.put("ipprefix", prefixes.map);
         return m;
     }
 
@@ -753,8 +815,24 @@ public final class Anonymizer {
         for (String name : extras) {
             line = extra(name, line, lower);
         }
+        // After the extras: values they replaced (account-, session-, <redacted>) keep their placeholder.
+        if (queryRe != null && lower.indexOf('=') >= 0) {
+            line = sub("params", queryRe, line, r -> r.group(1) + value(r.group(2)));
+        }
+        if (settings.paths && lower.contains("rendered [")) {
+            line = scrubRenderedBrackets(line);
+        }
         if (settings.paths && lower.contains("/sites/")) {
-            line = scrubPaths(line);
+            line = scrubPaths(X_SITE_PATH, line);
+        }
+        if (settings.paths && lower.contains("/cms/")) {
+            line = scrubPaths(X_RENDER_PATH, line);
+        }
+        if (settings.paths && (lower.contains("url:") || lower.contains("resource:") || lower.contains(" http/"))) {
+            line = scrubLeadingPaths(X_REQUEST_PATH, 2, line);
+        }
+        if (settings.paths && lower.contains("://")) {
+            line = scrubLeadingPaths(X_URL_PATH, 3, line);
         }
         if (termRe != null) {
             line = scrubTerms(line);
@@ -818,19 +896,36 @@ public final class Anonymizer {
                 }
                 return line;
             case "urlhosts":
-                if (!lower.contains("://") && !lower.contains("%3a%2f%2f")) {
+                if (!lower.contains("://") && !lower.contains("%3a%2f%2f") && !lower.contains("host") && !lower.contains("cookiedomain")) {
                     return line;
                 }
-                return sub(name, X_URL_HOST, line, r -> {
-                    String host = r.group(2);
-                    if (host.toLowerCase(Locale.ROOT).endsWith("example.invalid") || isPublicHost(host)) {
-                        return r.group();
-                    }
-                    return r.group(1) + hosts.get(host);
-                });
+                return sub(name, X_HEADER_HOST, sub(name, X_URL_HOST, line, this::urlHost), this::urlHost);
             default:
                 throw new IllegalStateException(name);
         }
+    }
+
+    private String urlHost(java.util.regex.MatchResult r) {
+        String host = r.group(2);
+        if (host.toLowerCase(Locale.ROOT).endsWith("example.invalid") || isPublicHost(host)) {
+            return r.group();
+        }
+        return r.group(1) + hosts.get(host);
+    }
+
+    /** "acme_*" -> acme_[^=...]*, other characters literal. */
+    static Pattern queryPattern(Settings s) {
+        String keys;
+        if (s.allParams) {
+            keys = ANY_QUERY_KEY;
+        } else if (s.params.isEmpty()) {
+            return null;
+        } else {
+            keys = s.params.stream().map(k -> Arrays.stream(k.strip().split("\\*", -1)).map(Pattern::quote)
+                    .collect(Collectors.joining("[^=&?\\s\"'#|{}<>;/]*"))).collect(Collectors.joining("|"));
+        }
+        // '#' included: a value encoded with '#' instead of '%' (2026#7CBRAND) would leave its end in the "fragment"
+        return Pattern.compile("(?i)([?&](?:" + keys + ")=)([^&\\s\"'\\\\|{}<>]+)", ASCII);
     }
 
     /** replaceAll with a counter per category; the function returns literal text. */
@@ -857,8 +952,8 @@ public final class Anonymizer {
     }
 
     /** Option --paths: replaces each content segment under /sites/<key>/, keeping structure and file extension. */
-    private String scrubPaths(String line) {
-        Matcher m = X_SITE_PATH.matcher(line);
+    private String scrubPaths(Pattern pathRe, String line) {
+        Matcher m = pathRe.matcher(line);
         StringBuilder out = new StringBuilder();
         int n = 0;
         while (m.find()) {
@@ -874,15 +969,58 @@ public final class Anonymizer {
         return out.toString();
     }
 
+    private String scrubRenderedBrackets(String line) {
+        Matcher m = X_RENDERED_BRACKET.matcher(line);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String path = scrubPaths(X_SITE_PATH_SPACES, m.group(2));
+            path = scrubPaths(X_RENDER_PATH_SPACES, path);
+            m.appendReplacement(out, Matcher.quoteReplacement(m.group(1) + path + m.group(3)));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /** Request paths and full-URL paths: everything before group {@code pathGroup} is kept as is. */
+    private String scrubLeadingPaths(Pattern re, int pathGroup, String line) {
+        Matcher m = re.matcher(line);
+        StringBuilder out = new StringBuilder();
+        int n = 0;
+        while (m.find()) {
+            if (pathGroup == 3 && isPublicHost(m.group(2))) {
+                m.appendReplacement(out, Matcher.quoteReplacement(m.group()));
+                continue;
+            }
+            String[] segs = m.group(pathGroup).substring(1).split("/", -1);
+            StringBuilder p = new StringBuilder();
+            for (int i = 0; i < segs.length; i++) {
+                // a leading language (/de/, /en_US/) is structure, not content
+                p.append('/').append(i == 0 && LANGUAGE_SEGMENT.matcher(segs[i]).matches() ? segs[i] : segment(segs[i]));
+            }
+            n++;
+            m.appendReplacement(out, Matcher.quoteReplacement(line.substring(m.start(), m.start(pathGroup)) + p));
+        }
+        m.appendTail(out);
+        st.paths += n;
+        return out.toString();
+    }
+
     private String segment(String seg) {
         String lower = seg.toLowerCase(Locale.ROOT);
+        // numbers (versions, page numbers) identify nothing and help reading the path
         if (seg.isEmpty() || STRUCTURAL_SEGMENTS.contains(lower) || seg.startsWith("j:") || seg.startsWith("jcr:")
+                || seg.chars().allMatch(Character::isDigit)
                 || PLACEHOLDER.matcher(seg).matches() || seg.startsWith("00000000-0000-4000-8000-")) {
             return seg;
         }
         Matcher ext = FILE_EXTENSION.matcher(seg);
         if (ext.find() && ext.start() > 0) {
-            return segments.get(seg.substring(0, ext.start())) + seg.substring(ext.start());
+            String base = seg.substring(0, ext.start());
+            // already replaced by an earlier path rule (seg-0002.html): keep it
+            if (PLACEHOLDER.matcher(base).matches()) {
+                return seg;
+            }
+            return segments.get(base) + seg.substring(ext.start());
         }
         return segments.get(seg);
     }
@@ -1090,6 +1228,9 @@ public final class Anonymizer {
             if (!HEX_DIGIT.matcher(bare).find() || !Ip.isIpv6(bare)) {
                 return Matcher.quoteReplacement(raw);
             }
+            if (RE_V4_MAPPED.matcher(bare).matches()) {
+                return Matcher.quoteReplacement(raw); // same placeholder as the plain IPv4, by the IPv4 pass
+            }
             if (keepRe != null && keepRe.matcher(raw).find()) {
                 st.kept++;
                 return Matcher.quoteReplacement(raw);
@@ -1102,7 +1243,7 @@ public final class Anonymizer {
         if (!dottedDigits) {
             return scanned;
         }
-        return RE_IPV4.matcher(scanned).replaceAll(m -> {
+        String v4 = RE_IPV4.matcher(scanned).replaceAll(m -> {
             String raw = m.group(1);
             if (!Ip.isIpv4(raw)) {
                 // Zero-padded appliance format (010.001.002.003) is still an address; anything else is not.
@@ -1124,6 +1265,10 @@ public final class Anonymizer {
                 st.lineSamples.add(raw);
                 return raw;
             }
+            if (UA_PRODUCT.matcher(scanned.substring(Math.max(0, m.start(1) - 16), m.start(1))).find()) {
+                st.versionLike++;
+                return raw;
+            }
             if (looksLikeVersion(scanned, raw, m.start(1), m.end(1))) {
                 st.versionLike++;
                 st.versionSamples.add(raw);
@@ -1134,6 +1279,17 @@ public final class Anonymizer {
             }
             st.v4++;
             return pool.addr(raw, 4);
+        });
+        return RE_IPV4_PREFIX.matcher(v4).replaceAll(m -> {
+            String raw = m.group(1) != null ? m.group(1) : m.group(2);
+            boolean dot = raw.endsWith(".");
+            String bare = dot ? raw.substring(0, raw.length() - 1) : raw;
+            String padded = bare + ".0".repeat(4 - bare.split("\\.").length);
+            if (!Ip.isIpv4(padded) || (keepRe != null && keepRe.matcher(raw).find())) {
+                return Matcher.quoteReplacement(raw);
+            }
+            st.v4++;
+            return Matcher.quoteReplacement(prefixes.get(bare) + (dot ? "." : ""));
         });
     }
 

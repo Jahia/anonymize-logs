@@ -7,9 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Extra `params` (on by default): personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) become `value-NNNN`.
+- Extra `params` (on by default): personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) become `value-NNNN`. HTTP quality values (`accept-language: en;q=0.9`) are not touched.
 - Extra `urlhosts` (on by default): hosts in `http(s)://` URLs, also URL-encoded, become `host-NNNN` unless they belong to Jahia, its dependencies or the standards they use (`public-hosts.txt`, built from the Jahia code and its dependencies). Shared hosting domains are never kept.
-- Option `--paths`: page and file names under `/sites/<key>/` become `seg-NNNN`, keeping the structure, Jahia folders and file extensions. Off by default.
+- Option `--paths`: page and file names under `/sites/<key>/` and in render URLs without it (`/cms/render/live/fr/…`, also without a language: `/cms/render/live/home/…`) and in request paths of error dumps (`URL:`, `resource:`) and HTTP request lines become `seg-NNNN` (names with spaces included, in the render log's `Rendered [...]`), keeping the structure, Jahia folders, language, numbers and file extensions. Off by default.
+- Browser versions in User-Agent headers (`Chrome/99.0.100.51`) are no longer taken for IP addresses.
+- haproxy captures: IPv4-mapped IPv6 clients (`::ffff:85.12.34.56`) keep the `::ffff:` prefix and get the same placeholder as the plain IPv4; truncated addresses at the end of a capture field (`,51.103.104.|`, or `,51.103.104|` right after another address) become `ipprefix-NNNN`.
+- Extra `params` also covers ad and e-mail click ids (`fbclid`, `gclid`, `msclkid`, `ttclid`, `igshid`, `_hsenc`, `mc_eid`…). Campaign parameters (`utm_*`) stay.
+- `--paths` also covers the path of full URLs (referers, redirects) whose host is not a public one.
+- Option `--all-params` (off by default) and profile section `[params]` (names with `*` wildcards, e.g. `acme_*`): query parameter values become `value-NNNN`, names kept, a `#` in the value included (`2026#7CBRAND`, '#' used instead of '%'). Values already replaced by another rule (accounts, sessions, secrets) keep their placeholder.
+- Extra `urlhosts` also covers host headers of request dumps, where the host has no scheme: `host:`, `x-host:`, `x-forwarded-host:`, `x-forwarded-server:`, `x-original-host:`, `cookieDomain=`.
 
 ## [1.0.0] - 2026-11-05
 
