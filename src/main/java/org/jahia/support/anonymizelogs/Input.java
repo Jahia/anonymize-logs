@@ -70,7 +70,17 @@ final class Input {
     }
 
     static Reader open(Path f) throws IOException {
-        InputStream in = new BufferedInputStream(Files.newInputStream(f), PEEK);
+        InputStream raw = Files.newInputStream(f);
+        try {
+            return decode(f, raw);
+        } catch (IOException | RuntimeException e) {
+            raw.close(); // nothing returned: the caller cannot close it
+            throw e;
+        }
+    }
+
+    private static Reader decode(Path f, InputStream raw) throws IOException {
+        InputStream in = new BufferedInputStream(raw, PEEK);
         in.mark(2);
         int b0 = in.read();
         int b1 = in.read();
@@ -95,7 +105,6 @@ final class Input {
         if (cs == StandardCharsets.UTF_8) {
             for (int i = skip; i < head.length; i++) {
                 if (head[i] == 0) {
-                    in.close();
                     throw new Config.UsageException(f + " looks binary (NUL bytes): not a log export, nothing written");
                 }
             }

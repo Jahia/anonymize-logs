@@ -15,6 +15,9 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>11</maven.compiler.release>
         <junit.version>5.10.2</junit.version>
+        <!-- SonarQube project created from the GitHub import; the scanner reads the token from $SONAR_TOKEN -->
+        <sonar.host.url>https://sonarqube.jahia.com</sonar.host.url>
+        <sonar.projectKey>Jahia_anonymize-logs_7c07532d-a356-41df-b2f7-6d18e995afff</sonar.projectKey>
     </properties>
 
     <dependencies>

@@ -97,6 +97,7 @@ public final class Anonymizer {
         }
     }
 
+    static final Pattern ARCHIVE_AFTER = Pattern.compile("\\.(?:jar|war|zip|tgz)\\b", ASCII);
     /** A stack trace prints a version inside the artifact name, then bare: the first identifies the second. */
     // Leading guard: start only at the beginning of a token, or a long token is scanned from every position (quadratic).
     static final Pattern ARTIFACT_QUAD = Pattern.compile("(?:(?<![\\w.-])[A-Za-z_][\\w.-]*-|\\bv)(\\d{1,3}(?:\\.\\d{1,3}){3})"
@@ -160,7 +161,9 @@ public final class Anonymizer {
      * (a value that swallows it merges the next rows into one field).
      */
     static final Pattern X_AUTHZ = Pattern.compile("(?i)(authorization" + Q + "\\s*[:=]\\s*" + Q
-            + "(?:(?:bearer|basic|digest|negotiate|token|apikey)\\s+)?)([^\\s\"\\\\,;]+)", ASCII);
+            + "(?:[A-Za-z0-9-]+\\s+(?=[\\w-]+=))?(?:(?:bearer|basic|digest|negotiate|token|apikey)\\s+)?)"
+            // parameterised schemes (Digest, AWS4-HMAC-SHA256, OAuth): every key=value / key="value" pair, else one token
+            + "((?:[\\w-]+=(?:\\\\?\"{1,2}[^\"\\\\]*\\\\?\"{1,2}|[^\\s\",;\\\\]+)(?:,\\s*)?){1,64}|[^\\s\"\\\\,;]+)", ASCII);
     static final String SECRET_KEYS = "(?:j_)?(?:pass" + "word|passwd|pwd|secret|client[_-]?secret|token|access[_-]?token"
             + "|refresh[_-]?token|id[_-]?token|api[_-]?key)";
     /** JSON key, any quoting: "k":"v", ""k"":""v"", \"k\":\"v\", camelCase accessToken / clientSecret. */
@@ -196,7 +199,7 @@ public final class Anonymizer {
     static final Pattern X_USER_PATH = Pattern.compile("(/users/)((?:[A-Za-z0-9]{2}/){3})?([\\p{L}\\p{N}._@%+-]+)", FLAGS);
     static final Set<String> BUILTIN_USERS = Set.of("guest", "root", "null", "system", "anonymous");
     /* '%' is in the lookbehind as well as in the local part, or each '%' of a URL-encoded blob starts a new scan. */
-    static final Pattern X_ANY_MAIL = Pattern.compile("(?<![\\w.+%-])([\\w.+%-]+" + AT + "[\\w-]+(?:\\.[\\w-]+)+)", FLAGS);
+    static final Pattern X_ANY_MAIL = Pattern.compile("(?<![\\w.+%-])([\\w.+%-]+" + AT + "[\\w-]+(?:\\.[\\w-]+){1,32})", FLAGS);
     static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F-])" + UUID_RE + "(?![0-9a-fA-F-])", ASCII);
     static final String UUID_PLACEHOLDER = "00000000-0000-4000-8000-%012d";
 
@@ -330,7 +333,7 @@ public final class Anonymizer {
             x = x.replaceFirst("[/?#].*$", "");
             x = x.replaceFirst(":\\d+$", "");
             x = x.replaceFirst("^[*@.]+", "").replaceFirst("^\\.+", "");
-            if (x.isEmpty() || !x.matches("[a-z0-9_-]+(?:\\.[a-z0-9_-]+)+")) {
+            if (x.isEmpty() || !x.matches("[a-z0-9_-]+(?:\\.[a-z0-9_-]+){1,32}")) {
                 throw new IllegalArgumentException("invalid domain '" + raw + "': expected a suffix such as acme.com");
             }
             return x;
@@ -864,11 +867,21 @@ public final class Anonymizer {
         return false;
     }
 
-    static Set<String> lineVersions(String text) {
+    /*
+     * A quad after "name-" only counts as an artifact version when it is shaped like a Jahia version or listed:
+     * "node-10.1.2.3" or "web-172.16.0.9" are host-like names carrying a real address, and a version found here
+     * keeps the same quad everywhere on the line. A quad followed by .jar/.war/.zip/.tgz always counts.
+     */
+    Set<String> lineVersions(String text) {
         Set<String> found = new HashSet<>();
         Matcher m = ARTIFACT_QUAD.matcher(text);
         while (m.find()) {
-            found.add(m.group(1) != null ? m.group(1) : m.group(2));
+            if (m.group(2) != null) {
+                found.add(m.group(2));
+            } else if (VERSION_SHAPE.matcher(m.group(1)).matches() || settings.versions.contains(m.group(1))
+                    || ARCHIVE_AFTER.matcher(text).region(m.end(1), text.length()).lookingAt()) {
+                found.add(m.group(1));
+            }
         }
         return found;
     }

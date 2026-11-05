@@ -54,6 +54,25 @@ class AuditRegressionTest {
     }
 
     @Test
+    void addressInAHostLikeNameIsNotAnArtifactVersion() {
+        String out = an().line("node-10.1.2.3 then 10.1.2.3 and web-172.16.0.9");
+        assertGone(out, "10.1.2.3", "172.16.0.9");
+        // a real artifact version still stays
+        String jar = "at jahia-impl-8.2.3.2.jar [jahia-impl-8.2.3.2.jar:8.2.3.2] mylib-1.2.3.4.jar";
+        assertEquals(jar, an().line(jar));
+    }
+
+    @Test
+    void parameterisedAuthorizationSchemes() {
+        Anonymizer a = an();
+        String out = a.line("Authorization: Digest username=\"jdoe\", realm=\"r\", nonce=\"N0NCE\", response=\"R3SP\" accept: */*");
+        assertGone(out, "jdoe", "N0NCE", "R3SP");
+        assertTrue(out.endsWith(" accept: */*"), out);
+        assertGone(a.line("Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261105, Signature=5ig"), "AKIDEXAMPLE", "5ig");
+        assertGone(a.line("\"{\"\"authorization\"\":\"\"Digest username=\\\"jdoe2\\\", nonce=\\\"N2\\\"\"\"}\""), "jdoe2", "N2");
+    }
+
+    @Test
     void ipv4ZeroPadded() {
         assertGone(an().line("upstream 010.001.002.003 down"), "010.001.002.003");
     }

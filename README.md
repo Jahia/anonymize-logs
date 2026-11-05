@@ -194,6 +194,15 @@ anonymize-logs [-p NAME | --config FILE] [options] FILE...
 
 `anonymize-logs --help` gives the full list.
 
+## Quality gate
+
+SonarQube project: `Jahia_anonymize-logs_7c07532d-a356-41df-b2f7-6d18e995afff` on sonarqube.jahia.com (key and URL are in `pom.xml`). With your own token in the environment, never on the command line:
+
+```bash
+read -rs SONAR_TOKEN && export SONAR_TOKEN
+mvn clean verify sonar:sonar
+```
+
 ## Project layout
 
 | Path | What |

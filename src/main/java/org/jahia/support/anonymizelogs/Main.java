@@ -1,16 +1,10 @@
 package org.jahia.support.anonymizelogs;
 
 import java.io.BufferedWriter;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.Writer;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharsetDecoder;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,7 +15,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.GZIPInputStream;
 
 /** Command line entry point. */
 public final class Main {
@@ -563,12 +556,6 @@ public final class Main {
         return sb.toString();
     }
 
-    private static byte[] readAll(InputStream in) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        in.transferTo(bos);
-        return bos.toByteArray();
-    }
-
     static Path tempNextTo(Path target) throws IOException {
         Path dir = target.toAbsolutePath().getParent();
         return Files.createTempFile(dir, "." + target.getFileName() + ".", ".tmp");
@@ -662,6 +649,11 @@ public final class Main {
             if (!st.versionSamples.isEmpty()) {
                 List<String> v = new ArrayList<>(st.versionSamples);
                 checks.add("kept as versions from the context, NOT anonymised if one is a real address: "
+                        + String.join(", ", v.subList(0, Math.min(8, v.size()))) + (v.size() > 8 ? " ..." : ""));
+            }
+            if (!st.lineSamples.isEmpty()) {
+                List<String> v = new ArrayList<>(st.lineSamples);
+                checks.add("kept as versions from an artifact name on the line, NOT anonymised if one is a real address: "
                         + String.join(", ", v.subList(0, Math.min(8, v.size()))) + (v.size() > 8 ? " ..." : ""));
             }
             if (!st.unknownShape.isEmpty()) {

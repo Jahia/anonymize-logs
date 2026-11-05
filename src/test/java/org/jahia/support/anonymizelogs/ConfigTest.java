@@ -1,6 +1,7 @@
 package org.jahia.support.anonymizelogs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -79,8 +80,11 @@ class ConfigTest {
     @Test
     void repositoryProfilesAreValid() throws IOException {
         // Every shared profile must parse and build an anonymizer (no short term, no unknown extra).
-        Path shared = Path.of("profiles");
-        for (String name : Config.listProfiles(shared)) {
+        // basedir is set by Maven: the check must not pass silently when run from another directory
+        Path shared = Path.of(System.getProperty("basedir", "."), "profiles");
+        List<String> names = Config.listProfiles(shared);
+        assertFalse(names.isEmpty(), "no profile found in " + shared.toAbsolutePath());
+        for (String name : names) {
             Config c = Config.read(shared.resolve(name + ".conf"));
             Anonymizer.Settings s = new Anonymizer.Settings();
             s.domains.addAll(c.get("domains"));

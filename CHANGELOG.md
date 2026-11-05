@@ -42,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - User and session values were cut at a capital letter (`JeanDupont` left `Dupont`); accented account names were cut; JSON `sessionId` was missed; UUIDs glued to text were missed; short site keys before `,` `)` `;` were missed.
 - A section header with a comment after `[keep]` was read as a regex, so every following section was lost.
 - `-o X -m X` replaced the anonymised file by the mapping.
+- A quad after `name-` (`node-10.1.2.3`) was taken for an artifact version and kept everywhere on the line; it now needs a Jahia version shape, the version list, or an archive extension. Such kept quads are reported as a CHECK.
+- Parameterised Authorization schemes (Digest, AWS4-HMAC-SHA256, OAuth) only had their first token redacted; every parameter is redacted now.
 - Several input files were glued without a newline and repeated the CSV header.
 - gzip only recognised by the `.gz` name; UTF-16 and binary input passed through unchanged; a BOM or an indented comment in `--terms-file` became part of a term.
 
