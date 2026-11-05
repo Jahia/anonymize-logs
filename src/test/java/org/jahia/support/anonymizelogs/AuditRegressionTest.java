@@ -261,6 +261,30 @@ class AuditRegressionTest {
         Anonymizer a = an();
         assertGone(a.line("Login failed for user jdoe: [LDAP: error code 49]"), "jdoe");
         assertGone(a.line("password verification failed for user msmith"), "msmith");
+        assertEquals("[JCRSessionFactory] Cannot find user account-0003@null",
+                a.line("[JCRSessionFactory] Cannot find user tbrown@null"));
+    }
+
+    /** "user=[x] session=[ID.node2]" (atmosphere disconnect) and a UUID right after a dash in a path. */
+    @Test
+    void bracketedSessionAndUuidAfterDash() {
+        Anonymizer a = an();
+        String out = a.line("unexpectedly disconnected! user=[jdoe] session=[DF0F1AF0A2AD13BD1F.node2] x");
+        assertGone(out, "DF0F1AF0A2AD13BD1F");
+        assertTrue(out.contains("session=[session-0001] x"), out);
+        String p = a.line("/newsletter-history/Newsletter-2026-993a4f9e-18c5-4ddb-bd40-6a8a1b2c3d4e/31-08-2026-14-35-03-"
+                + "993a4f9e-18c5-4ddb-bd40-6a8a1b2c3d4e x");
+        assertGone(p, "993a4f9e");
+    }
+
+    /** Ordinary words must not become sessions or accounts. */
+    @Test
+    void ordinaryWordsAreNotSessionsOrAccounts() {
+        Anonymizer a = an();
+        String l1 = "setRegistreRestServiceSession: session already started.";
+        assertEquals(l1, a.line(l1));
+        String l2 = "Using pre-defined filter for user search: (&(objectClass=user))";
+        assertEquals(l2, a.line(l2));
     }
 
     @Test

@@ -193,7 +193,11 @@ public final class Anonymizer {
     static final String UUID_RE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
     static final String FIELD_VALUE = "(" + UUID_RE + "|[^\\s,;\\]&\"'\\\\]+?)"
             + "(?=[\\s,;\\]&\"'\\\\]|(?-i:Session |Remote |Request |Method:|Protocol:|URL:)|$)";
-    static final Pattern X_SESSION = Pattern.compile("(?i)(session[ _-]?id" + Q + "\\s*[=:]\\s*" + Q + ")" + FIELD_VALUE, FLAGS);
+    /** "Session ID: x", "sessionid=x", "sessionId":"x", and "session=[ID.node2]" (atmosphere disconnect messages). */
+    // Bare "session" only with '=' (session=[ID]): "...ServiceSession: session already started" is prose.
+    // "Session ID" may be glued to the previous field (nullSession ID:), the bare form may not (RestServiceSession: is prose).
+    static final Pattern X_SESSION = Pattern.compile("(?i)((?:session[ _-]?id" + Q + "\\s*[=:]|(?<![A-Za-z])session" + Q
+            + "\\s*=)\\s*" + Q + "\\[?)" + FIELD_VALUE, FLAGS);
     static final Pattern X_JSESSIONID = Pattern.compile("(?i)(jsessionid=)([^\\s;&\"'\\\\]+)", ASCII);
     /** user=[jdoe] (org.jahia.bin.Render), user=jdoe, username=, j_username=, login= in URLs and bodies. */
     static final Pattern X_USER_PARAM = Pattern.compile(
@@ -203,8 +207,8 @@ public final class Anonymizer {
     /** Jackrabbit audit log: "jdoe@default:/sites/...", "jdoe@default:null", "jdoe@null:/system/..." (user @ workspace :). */
     static final Pattern X_JCR_AUDIT_USER = Pattern.compile("(?<![\\p{L}\\p{N}._%+-])([\\p{L}\\p{N}._%+-]+)(@(?:default|live|null):)",
             FLAGS);
-    /** Error messages: "Login failed for user jdoe:", "password verification failed for user jdoe". */
-    static final Pattern X_FOR_USER = Pattern.compile("(?i)(\\bfor user\\s+)([^\\s:,;'\"\\])}]+)", FLAGS);
+    /** Messages: "Login failed for user jdoe:", "verification failed for user jdoe", "Cannot find user jdoe@null". */
+    static final Pattern X_FOR_USER = Pattern.compile("(?i)(\\b(?:for|find) user\\s+)([^\\s:,;'\"\\])}@]+)", FLAGS);
     static final Pattern X_USER_FIELD = Pattern.compile("(?i)((?:session|remote) user:\\s*)" + FIELD_VALUE, FLAGS);
     /** Jahia user nodes: /users/ab/cd/ef/jdoe (hashed) or /users/jdoe, also under /sites/x/users/. Any letter. */
     /* External users (LDAP...) live under /users/providers/<provider>/ab/cd/ef/<user>: the provider part is kept. */
@@ -213,7 +217,8 @@ public final class Anonymizer {
     static final Set<String> BUILTIN_USERS = Set.of("guest", "root", "null", "system", "anonymous");
     /* '%' is in the lookbehind as well as in the local part, or each '%' of a URL-encoded blob starts a new scan. */
     static final Pattern X_ANY_MAIL = Pattern.compile("(?<![\\w.+%-])([\\w.+%-]+" + AT + "[\\w-]+(?:\\.[\\w-]+){1,32})", FLAGS);
-    static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F-])" + UUID_RE + "(?![0-9a-fA-F-])", ASCII);
+    /* Only hex digits around are refused: a UUID often follows a dash in a path (Newsletter-2026-<uuid>/). */
+    static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F])" + UUID_RE + "(?![0-9a-fA-F])", ASCII);
     static final String UUID_PLACEHOLDER = "00000000-0000-4000-8000-%012d";
 
     // ------------------------------------------------------------------ placeholders
@@ -704,7 +709,7 @@ public final class Anonymizer {
                 if (lower.contains(" user:")) {
                     line = sub(name, X_USER_FIELD, line, r -> r.group(1) + account(r.group(2)));
                 }
-                if (lower.contains("for user ")) {
+                if (lower.contains("for user ") || lower.contains("find user ")) {
                     line = sub(name, X_FOR_USER, line, r -> r.group(1) + account(r.group(2)));
                 }
                 if (lower.contains("@default:") || lower.contains("@live:") || lower.contains("@null:")) {
@@ -756,8 +761,13 @@ public final class Anonymizer {
         return "null".equalsIgnoreCase(v) || PLACEHOLDER.matcher(v).matches() ? v : sessions.get(v);
     }
 
+    /** Words that follow "for user" in Jahia messages without being an account: "filter for user search:". */
+    static final Set<String> NOT_ACCOUNTS = Set.of("search", "filter", "query", "lookup", "authentication", "login",
+            "creation", "deletion", "properties");
+
     private String account(String v) {
-        if (BUILTIN_USERS.contains(v.toLowerCase(Locale.ROOT)) || PLACEHOLDER.matcher(v).matches()
+        if (BUILTIN_USERS.contains(v.toLowerCase(Locale.ROOT)) || NOT_ACCOUNTS.contains(v.toLowerCase(Locale.ROOT))
+                || PLACEHOLDER.matcher(v).matches()
                 || JAVA_OBJECT_REF.matcher(v).matches()) {
             return v;
         }

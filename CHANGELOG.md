@@ -19,7 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - End-to-end tests of the command line (`MainTest`) and one regression test per audit finding (`AuditRegressionTest`).
 - Report ends with `CHECK:` lines and a `NEXT:` reminder; warns on overwritten files, already-anonymised input, a personal profile hiding the shared one, and terms that collide with placeholder words.
 - Site keys are also discovered from `siteKey=` parameters.
-- Jackrabbit audit lines (`jdoe@default:/…`, `jdoe@default:null`, `jdoe@null:/…`) and error messages (`Login failed for user jdoe`) left the user name in clear.
+- Jackrabbit audit lines (`jdoe@default:/…`, `jdoe@default:null`, `jdoe@null:/…`) and messages (`Login failed for user jdoe`, `Cannot find user jdoe@null`) left the user name in clear.
+- `session=[ID.node2]` (atmosphere disconnect messages) and UUIDs right after a dash (`Newsletter-2026-<uuid>/`) were not replaced; ordinary words (`Session: session already started`, `for user search:`) are no longer taken for a session or an account.
 - External user paths `/users/providers/<provider>/ab/cd/ef/<user>` (LDAP): the user name is replaced; `providers` was taken for the account and the real name stayed.
 - The `users` extra also covers `user=[jdoe]` (org.jahia.bin.Render log) and `user=`, `username=`, `j_username=`, `login=` parameters. A Java object reference (`user=org.jahia.services.usermanager.JahiaUserImpl@e7b199f8`) is not an account and stays; a value stops before `}` or `)`.
 
