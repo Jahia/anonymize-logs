@@ -88,6 +88,7 @@ public final class Main {
             "  -w, --without NAME     turn an extra category off; repeatable",
             "  -k, --keep REGEX       never replace addresses matching this",
             "      --terms-file FILE  extra terms, one per line",
+            "      --join             several inputs into ONE output (default: one output per input)",
             "  -j, --threads N        worker threads (default: cores, max 8). With N > 1 placeholder numbers",
             "                         follow the workers, not the file order; -j 1 is reproducible",
             "      --style token      <ip-0001> instead of documentation addresses (default: doc)",
@@ -99,8 +100,10 @@ public final class Main {
             "",
             "INPUT",
             "  Datadog Log Explorer > Export > Download as CSV (Date,Host,Service,Content).",
-            "  Also: plain .log, gzip, UTF-16, several files (joined, one header kept),",
-            "  - for stdin (output to stdout, no mapping file unless -m FILE).",
+            "  Also: plain .log, gzip, UTF-16, - for stdin (output to stdout, no mapping unless -m FILE).",
+            "  Several files or a directory: one output per input (in . or -o DIR), shared",
+            "  placeholders, one mapping anonymize-logs.map.csv; previous outputs are skipped.",
+            "  --join writes all inputs into one output instead.",
             "",
             "KNOWN LIMITS",
             "  Only what is listed is anonymised: a brand, hostname or person name that is",
@@ -134,6 +137,8 @@ public final class Main {
         boolean noSites;
         String versionList;
         boolean noVersionList;
+        /** Several inputs into ONE output (the old behaviour) instead of one output per input. */
+        boolean join;
         /** Worker threads for pass 2; 1 keeps the sequential, reproducible numbering. */
         int threads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
     }
@@ -183,6 +188,7 @@ public final class Main {
                 case "--no-mails": a.noMails = true; break;
                 case "--no-sites": a.noSites = true; break;
                 case "--no-version-list": a.noVersionList = true; break;
+                case "--join": a.join = true; break;
                 case "-r": case "--report": break; // report is on by default, kept for old scripts
                 default:
                     if (value == null) {
@@ -281,6 +287,14 @@ public final class Main {
             throw new Config.UsageException("give the Datadog CSV to anonymise (see --help)");
         }
 
+        List<String> skipped = new ArrayList<>();
+        a.files = expandInputs(a.files, skipped);
+        if (a.files.isEmpty()) {
+            throw new Config.UsageException("no input left to anonymise" + (skipped.isEmpty() ? ""
+                    : " (skipped as already anonymised: " + String.join(", ", skipped) + ")"));
+        }
+        boolean multi = !a.join && a.files.size() > 1;
+
         Path confPath = a.noConfig ? null : Config.find(a.config, a.profile);
         Config conf = Config.read(confPath);
 
@@ -310,16 +324,49 @@ public final class Main {
             s.terms.addAll(readList(Paths.get(a.termsFile)));
         }
 
-        String first = a.files.get(0);
-        String[] defaults = defaultOutputs("-".equals(first) ? "stdin.log" : first);
-        String out = a.out != null ? a.out : ("-".equals(first) ? "-" : defaults[0]);
-        String mapOut = defaultMap(a.files.toArray(new String[0]), a.mapOut, a.noMap);
-        if (out != null && mapOut != null && !"-".equals(out)
-                && Paths.get(out).toAbsolutePath().normalize().equals(Paths.get(mapOut).toAbsolutePath().normalize())) {
-            throw new Config.UsageException("--out and --map-out are the same file " + out
-                    + ": the mapping would replace the anonymised output");
+        // One output per input (several inputs), or one output for everything (one input, or --join).
+        List<String> outputs = new ArrayList<>();
+        String mapOut;
+        String outLabel;
+        if (multi) {
+            if (a.files.contains("-")) {
+                throw new Config.UsageException("stdin (-) cannot be mixed with other inputs; use --join for one output");
+            }
+            Path outDir = Paths.get(a.out != null ? a.out : ".");
+            if (Files.exists(outDir) && !Files.isDirectory(outDir)) {
+                throw new Config.UsageException("with several inputs, -o names a directory (one output per input): " + a.out);
+            }
+            java.util.Map<String, String> byName = new java.util.LinkedHashMap<>();
+            for (String f : a.files) {
+                String name = defaultOutputs(f)[0];
+                String prev = byName.put(name, f);
+                if (prev != null) {
+                    throw new Config.UsageException(prev + " and " + f + " would both be written to " + name
+                            + ": run once per directory with its own -o DIR");
+                }
+                outputs.add(outDir.resolve(name).toString());
+            }
+            mapOut = a.noMap ? null : a.mapOut != null ? a.mapOut : outDir.resolve("anonymize-logs.map.csv").toString();
+            outLabel = outputs.size() + " files in " + outDir.toAbsolutePath().normalize();
+            Files.createDirectories(outDir);
+        } else {
+            String first = a.files.get(0);
+            String[] defaults = defaultOutputs("-".equals(first) ? "stdin.log" : first);
+            String out = a.out != null ? a.out : ("-".equals(first) ? "-" : defaults[0]);
+            outputs.add(out);
+            mapOut = defaultMap(a.files.toArray(new String[0]), a.mapOut, a.noMap);
+            outLabel = "-".equals(out) ? "stdout" : out;
         }
-        for (String target : new String[] {out, mapOut}) {
+        for (String out : outputs) {
+            if (mapOut != null && !"-".equals(out)
+                    && Paths.get(out).toAbsolutePath().normalize().equals(Paths.get(mapOut).toAbsolutePath().normalize())) {
+                throw new Config.UsageException("--out and --map-out are the same file " + out
+                        + ": the mapping would replace the anonymised output");
+            }
+        }
+        List<String> targets = new ArrayList<>(outputs);
+        targets.add(mapOut);
+        for (String target : targets) {
             if (target == null || "-".equals(target)) {
                 continue;
             }
@@ -378,48 +425,26 @@ public final class Main {
             }
 
             List<String> overwritten = new ArrayList<>();
-            for (String target : new String[] {out, mapOut}) {
+            for (String target : targets) {
                 if (target != null && !"-".equals(target) && Files.isRegularFile(Paths.get(target))) {
                     overwritten.add(target);
                 }
             }
 
-            // Pass 2, streamed.
-            if ("-".equals(out)) {
-                Writer w = new BufferedWriter(new OutputStreamWriter(stdout, StandardCharsets.UTF_8), 1 << 16);
-                anonymiseAll(inputs, an, a.threads, w);
-                w.flush();
-                // PrintStream swallows write errors (closed pipe, full disk): a truncated output must not exit 0.
-                if (stdout.checkError()) {
-                    throw new IOException("cannot write the output to stdout (closed pipe or full disk), the output is incomplete");
+            // Pass 2, streamed: one output per input, or all inputs into the single output.
+            if (multi) {
+                for (int i = 0; i < inputs.size(); i++) {
+                    writeOutput(outputs.get(i), List.of(inputs.get(i)), an, a.threads, stdout);
                 }
             } else {
-                Path target = Paths.get(out);
-                if (Files.exists(target) && !Files.isRegularFile(target)) {
-                    // /dev/null, a named pipe: no temp file next to it, write directly.
-                    try (Writer w = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(target), StandardCharsets.UTF_8),
-                            1 << 16)) {
-                        anonymiseAll(inputs, an, a.threads, w);
-                    }
-                } else {
-                    // Written next to the target, then moved: a crash halfway leaves no half file that looks complete.
-                    Path tmp = tempNextTo(target);
-                    try (Writer w = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(tmp), StandardCharsets.UTF_8),
-                            1 << 16)) {
-                        anonymiseAll(inputs, an, a.threads, w);
-                    } catch (IOException | RuntimeException | Error e) {
-                        Files.deleteIfExists(tmp);
-                        throw e;
-                    }
-                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                }
+                writeOutput(outputs.get(0), inputs, an, a.threads, stdout);
             }
 
             if (mapOut != null) {
                 writeMap(Paths.get(mapOut), an);
             }
             if (!a.quiet) {
-                Report r = new Report(an, confPath, out, mapOut, overwritten, a.files);
+                Report r = new Report(an, confPath, outLabel, mapOut, overwritten, a.files, skipped);
                 r.print(stderr);
             }
             return 0;
@@ -428,6 +453,74 @@ public final class Main {
                 Files.deleteIfExists(spool);
             }
         }
+    }
+
+    /** Writes one output: stdout, a device such as /dev/null, or a file through a temp file moved into place. */
+    static void writeOutput(String out, List<Path> inputs, Anonymizer an, int threads, PrintStream stdout) throws IOException {
+        if ("-".equals(out)) {
+            Writer w = new BufferedWriter(new OutputStreamWriter(stdout, StandardCharsets.UTF_8), 1 << 16);
+            anonymiseAll(inputs, an, threads, w);
+            w.flush();
+            // PrintStream swallows write errors (closed pipe, full disk): a truncated output must not exit 0.
+            if (stdout.checkError()) {
+                throw new IOException("cannot write the output to stdout (closed pipe or full disk), the output is incomplete");
+            }
+            return;
+        }
+        Path target = Paths.get(out);
+        if (Files.exists(target) && !Files.isRegularFile(target)) {
+            // /dev/null, a named pipe: no temp file next to it, write directly.
+            try (Writer w = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(target), StandardCharsets.UTF_8), 1 << 16)) {
+                anonymiseAll(inputs, an, threads, w);
+            }
+            return;
+        }
+        // Written next to the target, then moved: a crash halfway leaves no half file that looks complete.
+        Path tmp = tempNextTo(target);
+        try (Writer w = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(tmp), StandardCharsets.UTF_8), 1 << 16)) {
+            anonymiseAll(inputs, an, threads, w);
+        } catch (IOException | RuntimeException | Error e) {
+            Files.deleteIfExists(tmp);
+            throw e;
+        }
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /**
+     * A directory stands for the regular files it contains (not recursive, sorted). In a directory or among
+     * several arguments, outputs of a previous run (".anonymized." in the name) are skipped, so the same command
+     * can be run twice; hidden and temp files of a directory too. They are listed in {@code skipped}.
+     */
+    static List<String> expandInputs(List<String> args, List<String> skipped) throws IOException {
+        List<String> out = new ArrayList<>();
+        for (String f : args) {
+            if ("-".equals(f)) {
+                out.add(f);
+                continue;
+            }
+            Path p = Paths.get(f);
+            List<Path> candidates = new ArrayList<>();
+            if (Files.isDirectory(p)) {
+                try (java.util.stream.Stream<Path> st = Files.list(p)) {
+                    st.filter(Files::isRegularFile).sorted().forEach(candidates::add);
+                }
+            } else {
+                candidates.add(p);
+            }
+            for (Path c : candidates) {
+                String name = c.getFileName().toString();
+                // A single file named explicitly is taken as asked (the report warns); in a directory or a glob
+                // ("*.log" also matches the outputs of the previous run) previous outputs are skipped.
+                boolean many = args.size() > 1 || Files.isDirectory(p);
+                if (many && (name.contains(".anonymized.") || name.equals("anonymize-logs.map.csv"))
+                        || Files.isDirectory(p) && (name.startsWith(".") || name.endsWith(".tmp"))) {
+                    skipped.add(c.toString());
+                } else {
+                    out.add(c.toString());
+                }
+            }
+        }
+        return out;
     }
 
     /** Lines per batch handed to a worker, and the size that closes a batch early (lines can be 1 MB). */
@@ -603,7 +696,11 @@ public final class Main {
         private final List<String> inputs;
         private final List<String> checks = new ArrayList<>();
 
-        Report(Anonymizer an, Path confPath, String out, String mapOut, List<String> overwritten, List<String> inputs) {
+        private final List<String> skipped;
+
+        Report(Anonymizer an, Path confPath, String out, String mapOut, List<String> overwritten, List<String> inputs,
+                List<String> skipped) {
+            this.skipped = skipped;
             this.an = an;
             this.confPath = confPath;
             this.out = out;
@@ -617,7 +714,7 @@ public final class Main {
             List<String> terms = an.settings.terms;
             Path shadowed = Config.shadowedShared(confPath);
             e.println("config      : " + (confPath == null ? "none (built-in domains only)" : confPath));
-            e.println("output      : " + ("-".equals(out) ? "stdout" : out));
+            e.println("output      : " + out);
             e.println("mapping     : " + (mapOut == null ? "not written" + ("-".equals(inputs.get(0)) ? " (stdin: use -m FILE)" : "")
                     : mapOut + "  (never share this file)"));
             e.println("domains     : " + String.join(", ", an.domains));
@@ -674,6 +771,9 @@ public final class Main {
                 if (f.contains(".anonymized.")) {
                     checks.add("the input " + f + " looks already anonymised: the mapping maps placeholders, not real values");
                 }
+            }
+            if (!skipped.isEmpty()) {
+                checks.add("skipped, already anonymised outputs: " + String.join(", ", skipped));
             }
             if (shadowed != null) {
                 checks.add("your personal profile hides the shared one: " + shadowed);

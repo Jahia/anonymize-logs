@@ -52,7 +52,16 @@ The input is the **CSV export of the Datadog Log Explorer**:
 
 Datadog caps an export at 50,000 rows. Datadog writes the newest lines first, so the oldest part of the period is the one that gets cut. Check the first and last `Date` values, or `wc -l` (50,001 with the header): if the cap is reached, narrow the time range or the query and export again.
 
-Other inputs also work: a plain `.log` file, a gzip file (recognised by its content, whatever its name), a UTF-16 file re-saved by Excel, several files at once (joined line by line into one output named after the first file; the repeated `Date,Host,Service,Content` header is dropped), or `-` for stdin (output to stdout, and no mapping file unless you give `-m FILE`). A binary file is refused.
+Other inputs also work: a plain `.log` file, a gzip file (recognised by its content, whatever its name), a UTF-16 file re-saved by Excel, or `-` for stdin (output to stdout, and no mapping file unless you give `-m FILE`). A binary file is refused (more than 1 % NUL bytes; a few stray NUL bytes in a text log are fine).
+
+### Several files, a whole directory
+
+```bash
+anonymize-logs -p acme node1/                    # every file of the directory, rotated logs included
+anonymize-logs -p acme -o out/ *.log             # outputs in out/
+```
+
+Each input gets its own output (`jahia.log-20260828` -> `jahia.anonymized.log-20260828`), in the current directory or in `-o DIR`. The placeholder tables are shared by all files: the same address or user keeps the same placeholder from one day or node to the next, and **one mapping file**, `anonymize-logs.map.csv`, covers them all. Outputs of a previous run (`.anonymized.` in the name) are skipped, so the same command can be run again. Two inputs with the same name (node1/jahia.log, node2/jahia.log) are refused: run once per node with its own `-o DIR`. `--join` writes all inputs into one output instead (the repeated CSV header is dropped).
 
 ## Profiles
 
@@ -133,7 +142,7 @@ anonymize-logs -p acme extract.csv -t newbrand
 | Secrets in URLs and JSON | password, token, api key or secret parameter / key | `<redacted>` | extra `passwords` |
 | Cookie values (names kept) | `cookie: ppcSource=google; context-profile-id=fd0f…` | `ppcSource=cookie-0001; context-profile-id=00000000-…-000000000001` | extra `cookies` |
 | Session ids | `Session ID: 107f…`, `JSESSIONID=…`, `;jsessionid=…` | `session-0001` | extras `sessions`, `jsessionid` |
-| User accounts | `user=[jdoe]` (render log), `username=` / `j_username=` / `login=`, `Session user: jdoe`, `/users/ab/cd/ef/jdoe` | `account-0001`, `/users/00/00/00/account-0001` | extra `users` |
+| User accounts | `user=[jdoe]` (render log), `username=` / `j_username=` / `login=`, `Session user: jdoe`, `for user jdoe`, `jdoe@default:/…` (JCR audit), `/users/ab/cd/ef/jdoe`, `/users/providers/ldap/…/jdoe` | `account-0001`, `/users/00/00/00/account-0001` | extra `users` |
 | Every e-mail, any domain | `x@gmail.com` | `user-0002@example.invalid` | extra `emails` |
 | UUIDs (JCR ids, jExperience profile ids) | `123e4567-e89b-…` | `00000000-0000-4000-8000-000000000001` | extra `uuids` |
 
@@ -189,6 +198,7 @@ anonymize-logs [-p NAME | --config FILE] [options] FILE...
   -w, --without NAME     turn an extra category off
   -d, -t, -s, -k         add a domain, term, site, kept-address regex (repeatable)
   -j, --threads N        worker threads (default: cores, max 8); -j 1 gives reproducible numbering
+  --join                 several inputs into one output (default: one output per input, shared placeholders)
   --style token          <ip-0001> instead of documentation addresses
 ```
 

@@ -67,7 +67,7 @@ class MainTest {
         Path a = csv("a.csv", "Date,Host,Service,Content\n\"1\",\"h\",\"s\",\"a 10.0.0.1\"");
         Path b = csv("b.csv", "Date,Host,Service,Content\n\"2\",\"h\",\"s\",\"b 10.0.0.2\"\n");
         Path o = tmp.resolve("o.csv");
-        assertEquals(0, run("--no-config", "-q", "--no-map", "-o", s(o), s(a), s(b)));
+        assertEquals(0, run("--no-config", "-q", "--no-map", "--join", "-o", s(o), s(a), s(b)));
         List<String> lines = Files.readAllLines(o);
         assertEquals(3, lines.size(), lines.toString());
         assertEquals("Date,Host,Service,Content", lines.get(0));
@@ -105,6 +105,17 @@ class MainTest {
         Path bin = tmp.resolve("x.csv");
         Files.write(bin, new byte[] {'a', 0, 'b', 0, 'c', 0, 'd', 0});
         assertThrows(Config.UsageException.class, () -> Main.readText(s(bin)));
+    }
+
+    @Test
+    void strayNulBytesInATextLogAreAccepted() throws IOException {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 2000; i++) {
+            sb.append("line ").append(i).append(" from 10.1.2.3\n");
+        }
+        sb.insert(500, '\u0000');
+        Path f = Files.writeString(tmp.resolve("j.log"), sb.toString());
+        assertTrue(Main.readText(s(f)).contains("10.1.2.3"));
     }
 
     @Test
@@ -191,6 +202,42 @@ class MainTest {
         }
         // 10.0.(i % 50).(i % 7): 350 distinct addresses, so 350 distinct address placeholders on both sides
         assertEquals(350, fwd.keySet().stream().filter(k -> k.matches("\\d.*")).count());
+    }
+
+    /** Several inputs: one output each, placeholders shared across files, one mapping for all. */
+    @Test
+    void severalFilesGiveOneOutputEachWithSharedPlaceholders() throws IOException {
+        Path logs = Files.createDirectories(tmp.resolve("logs"));
+        Files.writeString(logs.resolve("jahia.log-20260828"), "day1 from 10.1.2.3 user=[jdoe]\n");
+        Files.writeString(logs.resolve("jahia.log-20260829"), "day2 from 10.1.2.3 user=[jdoe] and 10.9.9.9\n");
+        Files.writeString(logs.resolve("jahia.anonymized.log-20260827"), "old output 192.0.2.1\n");
+        Path out = tmp.resolve("out");
+        assertEquals(0, run("--no-config", "-o", s(out), s(logs)));
+        assertEquals("day1 from 192.0.2.1 user=[account-0001]\n", Files.readString(out.resolve("jahia.anonymized.log-20260828")));
+        assertEquals("day2 from 192.0.2.1 user=[account-0001] and 192.0.2.2\n",
+                Files.readString(out.resolve("jahia.anonymized.log-20260829")));
+        assertFalse(Files.exists(out.resolve("jahia.anonymized.anonymized.log-20260827")), "old output re-processed");
+        assertTrue(Files.readString(out.resolve("anonymize-logs.map.csv")).contains("address,10.9.9.9,192.0.2.2"));
+        assertTrue(err.toString().contains("skipped"), err.toString());
+    }
+
+    @Test
+    void severalFilesWithTheSameNameAreRefused() throws IOException {
+        Path n1 = Files.createDirectories(tmp.resolve("node1"));
+        Path n2 = Files.createDirectories(tmp.resolve("node2"));
+        Files.writeString(n1.resolve("jahia.log"), "a\n");
+        Files.writeString(n2.resolve("jahia.log"), "b\n");
+        assertThrows(Config.UsageException.class,
+                () -> run("--no-config", "-o", s(tmp.resolve("o")), s(n1.resolve("jahia.log")), s(n2.resolve("jahia.log"))));
+    }
+
+    @Test
+    void joinKeepsOneOutput() throws IOException {
+        Path a = csv("a.csv", "Date,Host,Service,Content\n\"1\",\"h\",\"s\",\"a 10.0.0.1\"\n");
+        Path b = csv("b.csv", "Date,Host,Service,Content\n\"2\",\"h\",\"s\",\"b 10.0.0.2\"\n");
+        Path o = tmp.resolve("joined.csv");
+        assertEquals(0, run("--no-config", "-q", "--no-map", "--join", "-o", s(o), s(a), s(b)));
+        assertEquals(3, Files.readAllLines(o).size());
     }
 
     @Test

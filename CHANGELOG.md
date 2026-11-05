@@ -19,10 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - End-to-end tests of the command line (`MainTest`) and one regression test per audit finding (`AuditRegressionTest`).
 - Report ends with `CHECK:` lines and a `NEXT:` reminder; warns on overwritten files, already-anonymised input, a personal profile hiding the shared one, and terms that collide with placeholder words.
 - Site keys are also discovered from `siteKey=` parameters.
+- Jackrabbit audit lines (`jdoe@default:/…`, `jdoe@default:null`, `jdoe@null:/…`) and error messages (`Login failed for user jdoe`) left the user name in clear.
 - External user paths `/users/providers/<provider>/ab/cd/ef/<user>` (LDAP): the user name is replaced; `providers` was taken for the account and the real name stayed.
 - The `users` extra also covers `user=[jdoe]` (org.jahia.bin.Render log) and `user=`, `username=`, `j_username=`, `login=` parameters. A Java object reference (`user=org.jahia.services.usermanager.JahiaUserImpl@e7b199f8`) is not an account and stays; a value stops before `}` or `)`.
 
 ### Changed
+- Several inputs, or a directory, give one output per input (in `.` or `-o DIR`) with placeholders shared across files and one mapping `anonymize-logs.map.csv`; previous outputs are skipped. `--join` keeps the single joined output.
+- A file is refused as binary only above 1 % NUL bytes: real logs can carry a few stray NUL bytes.
 - The input is streamed in two passes instead of being loaded in memory: memory no longer grows with the file size (a 153 MB export runs with `-Xmx256m`); `JAVA_OPTS` is passed by the launcher. stdin is spooled to a private temp file.
 - Faster: rules are skipped on lines that cannot match, terms and site keys are matched with a one-pass literal index instead of a case-insensitive alternation regex, ASCII-only patterns no longer use Unicode classes.
 - Pass 2 runs on several threads (`-j N`, default: cores, max 8): a 153 MB export takes 28 s instead of 177 s. Placeholder numbers then follow the workers instead of the file order (one value, one placeholder, still); `-j 1` keeps the reproducible order.
