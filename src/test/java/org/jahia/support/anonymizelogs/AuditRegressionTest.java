@@ -240,6 +240,9 @@ class AuditRegressionTest {
         String out = a.line("/users/providers/ldap.acme/cj/fe/hg/jdoe/j:profile /users/providers/ldap.acme/aj/ge/gh/msmith.me.html");
         assertGone(out, "jdoe", "msmith");
         assertTrue(out.startsWith("/users/providers/ldap.acme/00/00/00/account-0001/j:profile"), out);
+        // the providers folder itself stays, but an account really named "providers" is replaced
+        assertEquals("/users/providers /users/providers/ldap.acme x", a.line("/users/providers /users/providers/ldap.acme x"));
+        assertGone(a.line("user=[providers] Session user: providers x"), "providers");
     }
 
     @Test

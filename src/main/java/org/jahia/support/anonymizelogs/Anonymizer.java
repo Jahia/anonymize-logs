@@ -204,7 +204,7 @@ public final class Anonymizer {
     /* External users (LDAP...) live under /users/providers/<provider>/ab/cd/ef/<user>: the provider part is kept. */
     static final Pattern X_USER_PATH = Pattern.compile(
             "(/users/(?:providers/[^/\\s\"']+/)?)((?:[A-Za-z0-9]{2}/){3})?([\\p{L}\\p{N}._@%+-]+)", FLAGS);
-    static final Set<String> BUILTIN_USERS = Set.of("guest", "root", "null", "system", "anonymous", "providers");
+    static final Set<String> BUILTIN_USERS = Set.of("guest", "root", "null", "system", "anonymous");
     /* '%' is in the lookbehind as well as in the local part, or each '%' of a URL-encoded blob starts a new scan. */
     static final Pattern X_ANY_MAIL = Pattern.compile("(?<![\\w.+%-])([\\w.+%-]+" + AT + "[\\w-]+(?:\\.[\\w-]+){1,32})", FLAGS);
     static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F-])" + UUID_RE + "(?![0-9a-fA-F-])", ASCII);
@@ -702,8 +702,13 @@ public final class Anonymizer {
                     line = sub(name, X_USER_PARAM, line, r -> r.group(1) + account(r.group(2)));
                 }
                 if (lower.contains("/users/")) {
-                    line = sub(name, X_USER_PATH, line, r -> r.group(1) + (r.group(2) == null ? "" : "00/00/00/")
-                            + account(r.group(3)));
+                    line = sub(name, X_USER_PATH, line, r -> {
+                        // "/users/providers" (the folder of external providers) is not an account; only in a path
+                        if (r.group(2) == null && "providers".equals(r.group(3)) && r.group(1).equals("/users/")) {
+                            return r.group();
+                        }
+                        return r.group(1) + (r.group(2) == null ? "" : "00/00/00/") + account(r.group(3));
+                    });
                 }
                 return line;
             case "emails":
