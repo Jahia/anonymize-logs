@@ -1,0 +1,31 @@
+# Examples for docs/FORMATS.md. Invented values only. Columns: section<TAB>rule<TAB>input line.
+# Regenerate the page with: python3 docs/gen-formats.py (needs the built jar).
+# Each line runs alone with: -d acme.com -t acmecorp, so placeholder numbers restart at 1.
+Addresses	IPv4	login from 85.12.34.56
+Addresses	IPv4 at a sentence end, in a range, after _	refused from 85.12.34.56. range 10.0.0.1-10.0.0.9 client_10.20.30.40
+Addresses	IPv4 glued to a word (Datadog)	switch ON10.160.0.4 Remote host: 10.1.2.3Remote address:
+Addresses	IPv4 zero-padded	upstream 010.001.002.003 down
+Addresses	AWS internal host name	host ip-10-0-12-34.eu-west-1.compute.internal
+Addresses	IPv6, compressed, glued	from 2a01:4f8:c0c:1234::1 X-Forwarded-For:fe80::1 Remote host: 2a01:4f8::7334Remote address:
+Addresses	Jahia versions stay	Jahia 8.2.3.2 jahia-impl-8.2.2.3.jar v8.2.3.1 patches/groovy/8.1.1.2-01-update.groovy
+Hosts and e-mails	host under a listed domain	GET https://portal.acme.com/x and acme.com
+Hosts and e-mails	URL-encoded host and e-mail	redirect=https%3A%2F%2Facme.com%2Flogin&email=jdoe%40acme.com
+Hosts and e-mails	any e-mail (extra emails)	contact jane.doe@gmail.com
+Site keys	path, derived names, siteKey=	GET /sites/acmeportal/home.html jahia-acmeportal-templates acmeportalPreview /callback.saml?siteKey=acmeportal
+Site keys	short key only in a path	/sites/am/home I am here
+Terms	brand and fragments	AcmeCorp com.acmecorp.forms ACMECORP-newsletter
+Secrets	Authorization header	Authorization: Bearer eyJhbGciOiJIUzI1NiJ9
+Secrets	Authorization in JSON / Digest	{"Authorization":"Digest username=\"jdoe\", nonce=\"N0NCE\""}
+Secrets	password, token in URL and JSON	GET /login?user=jdoe&password=s3cret&a=1 {"accessToken":"AT-123","client_secret":"CS-4"}
+Secrets	credentials in a URL	jdbc:mysql://jahia:Sup3rS3cr3t@db:3306/jahia
+Cookies	request cookie, names kept	cookie: context-profile-id=fd0f6b12-2b35-4086-a633-a644251dea0a; ppcSource=google; JSESSIONID=ABC123
+Cookies	Set-Cookie, attributes kept	Set-Cookie: remember_me=REMEMBERVAL; Path=/; HttpOnly
+Sessions	Session ID, glued fields	Remote user: nullSession ID: 107f52cc-1e1a-4795-9e6e-fabf0ec49fb5Session user: jdoe
+Sessions	jsessionid, session=[..]	GET /x;jsessionid=ABC123 disconnected! user=[jdoe] session=[DF0F1AF0A2.node2]
+Users	render log user=[..]	[org.jahia.bin.Render] Rendered [/cms/edit/default/en/sites/acmeportal/home.html] user=[jdoe] ip=[10.1.2.3] sessionID=ABC123] in [4ms]
+Users	login parameters	POST /cms/login?username=jdoe&login=jdoe2 j_username=jdoe3
+Users	JCR audit user@workspace	[org.apache.jackrabbit.core.audit] [x] 42 jdoe@default:/sites/acmeportal/files msmith@null:/system
+Users	messages	Login failed for user jdoe: [LDAP: error code 49] Cannot find user msmith@null
+Users	user nodes, LDAP provider	/users/ab/cd/ef/jdoe/files /users/providers/ldap.acme/cj/fe/hg/msmith
+Users	built-in accounts and Java objects stay	user=[guest] user=[root] user=org.jahia.services.usermanager.JahiaUserImpl@e7b199f8
+UUIDs	JCR identifiers	node 123e4567-e89b-12d3-a456-426614174000 again 123E4567-E89B-12D3-A456-426614174000
