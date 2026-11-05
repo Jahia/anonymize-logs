@@ -6,7 +6,7 @@
 
     <groupId>org.jahia.community</groupId>
     <artifactId>anonymize-logs</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
     <name>anonymize-logs</name>
     <description>Anonymise Datadog log exports before sharing them</description>

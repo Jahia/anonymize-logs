@@ -1,11 +1,11 @@
 # Changelog
 
 All notable changes to this project are documented in this file.
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until the first release, `Unreleased` lists the features of version 1.0.0; fixes made during development are in the git history, not here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Tags follow the team format `X_Y_Z`.
 
-## [Unreleased]
+## [1.0.0] - 2026-11-05
 
-First release: anonymise Jahia logs and Datadog exports before they leave the customer's environment.
+First release: anonymise Jahia logs and Datadog exports before they leave the customer's environment. Fixes made during development are in the git history, not here.
 
 ### Anonymisation
 
@@ -44,3 +44,5 @@ First release: anonymise Jahia logs and Datadog exports before they leave the cu
 
 - Tests for every rule, one regression test per leak found on real logs, end-to-end tests of the command line.
 - SonarQube project configured in `pom.xml`; quality gate passing.
+
+[1.0.0]: https://github.com/Jahia/anonymize-logs/tree/1_0_0
