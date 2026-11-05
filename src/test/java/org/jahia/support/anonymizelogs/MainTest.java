@@ -145,6 +145,12 @@ class MainTest {
     }
 
     @Test
+    void reportGroupsLongFileLists() {
+        assertEquals("1 output: a.log", Main.summary(List.of("/x/a.log"), "output"));
+        assertEquals("5 files: a, b, c and 2 more", Main.summary(List.of("a", "b", "c", "d", "e"), "file"));
+    }
+
+    @Test
     void reportWarnsOnAnAlreadyAnonymisedInput() throws IOException {
         Path in = csv("extract.anonymized.csv", "x 192.0.2.1\n");
         assertEquals(0, run("--no-config", "--no-map", "-o", s(tmp.resolve("o.csv")), s(in)));

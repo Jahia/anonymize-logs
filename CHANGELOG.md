@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - README section for the Support team: create profiles freely, anonymised logs are still not authorised for AI when the customer refused it.
 
 - End-to-end tests of the command line (`MainTest`) and one regression test per audit finding (`AuditRegressionTest`).
+- Report groups long file lists (overwritten outputs, skipped files) into one CHECK line each, with a count and a few names; the skipped line says why (previous outputs, hidden or temp files).
 - Report ends with `CHECK:` lines and a `NEXT:` reminder; warns on overwritten files, already-anonymised input, a personal profile hiding the shared one, and terms that collide with placeholder words.
 - Site keys are also discovered from `siteKey=` parameters.
 - Jackrabbit audit lines (`jdoe@default:/…`, `jdoe@default:null`, `jdoe@null:/…`) and messages (`Login failed for user jdoe`, `Cannot find user jdoe@null`) left the user name in clear.

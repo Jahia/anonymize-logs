@@ -291,7 +291,7 @@ public final class Main {
         a.files = expandInputs(a.files, skipped);
         if (a.files.isEmpty()) {
             throw new Config.UsageException("no input left to anonymise" + (skipped.isEmpty() ? ""
-                    : " (skipped as already anonymised: " + String.join(", ", skipped) + ")"));
+                    : " (skipped: outputs of a previous run, hidden or temp files: " + String.join(", ", skipped) + ")"));
         }
         boolean multi = !a.join && a.files.size() > 1;
 
@@ -686,6 +686,19 @@ public final class Main {
         return '"' + v.replace("\"", "\"\"") + '"';
     }
 
+    /** "3 outputs: a, b, c" or "14 files: a, b, c and 11 more", with file names only. */
+    static String summary(List<String> paths, String noun) {
+        List<String> names = new ArrayList<>();
+        for (String p : paths) {
+            Path f = Paths.get(p).getFileName();
+            names.add(f == null ? p : f.toString());
+        }
+        int shown = Math.min(3, names.size());
+        String list = String.join(", ", names.subList(0, shown))
+                + (names.size() > shown ? " and " + (names.size() - shown) + " more" : "");
+        return names.size() + " " + noun + (names.size() > 1 ? "s" : "") + ": " + list;
+    }
+
     /** The run summary on stderr: what was used, what was replaced, and what the engineer must check. */
     static final class Report {
         private final Anonymizer an;
@@ -763,9 +776,14 @@ public final class Main {
             for (String t : an.termWarnings) {
                 checks.add(t);
             }
-            for (String f : overwritten) {
-                checks.add("overwritten: " + f + (f.equals(mapOut)
-                        ? " (placeholders of a file you already shared may no longer match this mapping)" : ""));
+            // One line per category, not per file: with -o on the input directory every file is listed twice.
+            List<String> outputsOverwritten = new ArrayList<>(overwritten);
+            if (mapOut != null && outputsOverwritten.remove(mapOut)) {
+                checks.add("overwritten mapping " + mapOut
+                        + ": placeholders of a file you already shared may no longer match it");
+            }
+            if (!outputsOverwritten.isEmpty()) {
+                checks.add("overwritten " + summary(outputsOverwritten, "output"));
             }
             for (String f : inputs) {
                 if (f.contains(".anonymized.")) {
@@ -773,7 +791,7 @@ public final class Main {
                 }
             }
             if (!skipped.isEmpty()) {
-                checks.add("skipped, already anonymised outputs: " + String.join(", ", skipped));
+                checks.add("skipped " + summary(skipped, "file") + " (outputs of a previous run, hidden or temp files)");
             }
             if (shadowed != null) {
                 checks.add("your personal profile hides the shared one: " + shadowed);
