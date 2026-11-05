@@ -72,6 +72,17 @@ class AuditRegressionTest {
         assertGone(a.line("\"{\"\"authorization\"\":\"\"Digest username=\\\"jdoe2\\\", nonce=\\\"N2\\\"\"\"}\""), "jdoe2", "N2");
     }
 
+    /** Found by docs/gen-formats.py: the Digest parameters swallowed the closing JSON quote. */
+    @Test
+    void parameterisedAuthorizationKeepsTheClosingQuote() {
+        Anonymizer a = an();
+        assertEquals("{\"Authorization\":\"Digest <redacted>\"}",
+                a.line("{\"Authorization\":\"Digest username=\\\"jdoe\\\", nonce=\\\"N0NCE\\\"\"}"));
+        assertEquals("Authorization: Digest <redacted> x", a.line("Authorization: Digest username=\"jdoe\", nonce=\"N\" x"));
+        assertEquals("\"Authorization: Digest <redacted>\",next",
+                a.line("\"Authorization: Digest username=\"\"jdoe\"\", nonce=\"\"N\"\"\",next"));
+    }
+
     @Test
     void ipv4ZeroPadded() {
         assertGone(an().line("upstream 010.001.002.003 down"), "010.001.002.003");

@@ -164,7 +164,9 @@ public final class Anonymizer {
     static final Pattern X_AUTHZ = Pattern.compile("(?i)(authorization" + Q + "\\s*[:=]\\s*" + Q
             + "(?:[A-Za-z0-9-]+\\s+(?=[\\w-]+=))?(?:(?:bearer|basic|digest|negotiate|token|apikey)\\s+)?)"
             // parameterised schemes (Digest, AWS4-HMAC-SHA256, OAuth): every key=value / key="value" pair, else one token
-            + "((?:[\\w-]+=(?:\\\\?\"{1,2}[^\"\\\\]*\\\\?\"{1,2}|[^\\s\",;\\\\]+)(?:,\\s*)?){1,64}|[^\\s\"\\\\,;]+)", ASCII);
+            // a quoted value closes with the same quoting it opened with: \"v\" (escaped JSON), ""v"" (CSV), "v"
+            + "((?:[\\w-]+=(?:\\\\\"[^\"\\\\]*\\\\\"|\"\"[^\"]*\"\"|\"[^\"\\\\]*\"|[^\\s\",;\\\\]+)(?:,\\s*)?){1,64}"
+            + "|[^\\s\"\\\\,;]+)", ASCII);
     static final String SECRET_KEYS = "(?:j_)?(?:pass" + "word|passwd|pwd|secret|client[_-]?secret|token|access[_-]?token"
             + "|refresh[_-]?token|id[_-]?token|api[_-]?key)";
     /** JSON key, any quoting: "k":"v", ""k"":""v"", \"k\":\"v\", camelCase accessToken / clientSecret. */
