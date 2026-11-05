@@ -1,0 +1,12 @@
+target/
+# never commit real logs, outputs or mapping files
+*.csv
+*.log
+*.gz
+*.anonymized.*
+*.conf
+# ...except the shared profiles
+!profiles/*.conf
+.DS_Store
+.idea/
+*.iml

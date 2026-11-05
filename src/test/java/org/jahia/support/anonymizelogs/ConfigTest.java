@@ -1,0 +1,93 @@
+package org.jahia.support.anonymizelogs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ConfigTest {
+
+    @TempDir
+    Path tmp;
+
+    @AfterEach
+    void reset() {
+        System.clearProperty(Config.BUNDLED_PROPERTY);
+    }
+
+    @Test
+    void sharedProfileFoundThroughLauncherProperty() throws IOException {
+        Path shared = Files.createDirectories(tmp.resolve("profiles"));
+        Files.writeString(shared.resolve("acme.conf"), "[terms]\nacme\n");
+        System.setProperty(Config.BUNDLED_PROPERTY, shared.toString());
+
+        assertEquals(shared, Config.bundledDir());
+        assertTrue(Config.listProfiles().contains("acme"));
+        Path found = Config.find(null, "acme");
+        assertEquals(shared.resolve("acme.conf"), found);
+        assertEquals(List.of("acme"), Config.read(found).get("terms"));
+    }
+
+    @Test
+    void unknownProfileListsKnownOnes() throws IOException {
+        Path shared = Files.createDirectories(tmp.resolve("profiles"));
+        Files.writeString(shared.resolve("acme.conf"), "[terms]\nacme\n");
+        System.setProperty(Config.BUNDLED_PROPERTY, shared.toString());
+
+        Config.UsageException e = assertThrows(Config.UsageException.class, () -> Config.find(null, "nope"));
+        assertTrue(e.getMessage().contains("acme"), e.getMessage());
+    }
+
+    @Test
+    void profileNameMustNotBeAPath() {
+        assertThrows(Config.UsageException.class, () -> Config.find(null, "../etc/x"));
+    }
+
+    @Test
+    void missingSharedFolderIsIgnored() {
+        System.setProperty(Config.BUNDLED_PROPERTY, tmp.resolve("absent").toString());
+        assertNull(Config.bundledDir());
+    }
+
+    @Test
+    void sectionsCommentsAndErrors() throws IOException {
+        Path f = tmp.resolve("x.conf");
+        Files.writeString(f, "# c\n[domains]\nacme.com  # inline\n[keep]\n^10\\.#x\n[without]\nuuids\n[also]\nemails\n");
+        Config c = Config.read(f);
+        assertEquals(List.of("acme.com"), c.get("domains"));
+        assertEquals(List.of("^10\\.#x"), c.get("keep"));
+        assertEquals(List.of("uuids"), c.get("without"));
+        assertEquals(List.of("emails"), c.get("also"));
+
+        Files.writeString(f, "[nope]\nx\n");
+        assertThrows(Config.UsageException.class, () -> Config.read(f));
+        Files.writeString(f, "acme\n");
+        assertThrows(Config.UsageException.class, () -> Config.read(f));
+        Files.writeString(f, "[without]\nfoo\n");
+        assertThrows(Config.UsageException.class, () -> Config.read(f));
+    }
+
+    @Test
+    void repositoryProfilesAreValid() throws IOException {
+        // Every shared profile must parse and build an anonymizer (no short term, no unknown extra).
+        Path shared = Path.of("profiles");
+        for (String name : Config.listProfiles(shared)) {
+            Config c = Config.read(shared.resolve(name + ".conf"));
+            Anonymizer.Settings s = new Anonymizer.Settings();
+            s.domains.addAll(c.get("domains"));
+            s.terms.addAll(c.get("terms"));
+            s.without.addAll(c.get("without"));
+            s.keep.addAll(c.get("keep"));
+            s.anonymizer(List.of());
+        }
+    }
+}

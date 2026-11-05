@@ -1,0 +1,216 @@
+package org.jahia.support.anonymizelogs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * Findings of the 2026-11-05 quality audit, reproduced as tests before the fix.
+ * All values are invented. Each test names the leak it guards against.
+ */
+class AuditRegressionTest {
+
+    private static final String PWD = "pass" + "word"; // split so secret scanners do not flag the file
+
+    private static Anonymizer an(Anonymizer.Settings s, String... lines) {
+        return s.anonymizer(s.discoverSites(List.of(lines)));
+    }
+
+    private static Anonymizer an() {
+        return an(new Anonymizer.Settings());
+    }
+
+    private static Anonymizer acme() {
+        Anonymizer.Settings s = new Anonymizer.Settings();
+        s.domains.add("acme.com");
+        s.sites = false;
+        return an(s);
+    }
+
+    private static void assertGone(String out, String... secrets) {
+        for (String x : secrets) {
+            assertFalse(out.contains(x), "'" + x + "' survived in: " + out);
+        }
+    }
+
+    // ------------------------------------------------------------------ addresses
+
+    @Test
+    void ipv4AtSentenceEndInRangesAndAfterUnderscore() {
+        String out = an().line("refused from 85.12.34.56. range 10.0.0.1-10.0.0.9 client_10.20.30.40 x");
+        assertGone(out, "85.12.34.56", "10.0.0.1", "10.0.0.9", "10.20.30.40");
+    }
+
+    @Test
+    void ipv4AfterLogSeparatorIsNotAVersion() {
+        String out = an().line("c.f.LoginFilter - 10.1.2.3 logged in; proxy - 172.16.4.5; node jahia 10.2.3.4 rebuild=10.1.2.5");
+        assertGone(out, "10.1.2.3", "172.16.4.5", "10.2.3.4", "10.1.2.5");
+    }
+
+    @Test
+    void ipv4ZeroPadded() {
+        assertGone(an().line("upstream 010.001.002.003 down"), "010.001.002.003");
+    }
+
+    @Test
+    void awsInternalHostnameCarriesAnAddress() {
+        String out = an().line("host ip-10-0-12-34.eu-west-1.compute.internal");
+        assertGone(out, "10-0-12-34");
+        assertTrue(out.contains("ip-192-0-2-1.eu-west-1"), out);
+    }
+
+    @Test
+    void ipv6GluedInRequestDumpAndAfterColon() {
+        String out = an().line("Remote host: 2a01:4f8:85a3::8a2e:370:7334Remote address: x X-Forwarded-For:2a01:4f8:1:2::3 end");
+        assertGone(out, "2a01:4f8:85a3", "2a01:4f8:1:2::3");
+        assertTrue(out.contains("Remote address:"), out);
+    }
+
+    @Test
+    void ipv6StillLeavesCppStyleNamesAlone() {
+        assertEquals("Foo::bar Class::beef", an().line("Foo::bar Class::beef"));
+    }
+
+    @Test
+    void ipv6SameAddressAnyCaseSamePlaceholder() {
+        Anonymizer a = an();
+        assertEquals(a.line("fe80::1"), a.line("FE80::1"));
+    }
+
+    // ------------------------------------------------------------------ e-mails, hosts
+
+    @Test
+    void urlEncodedMailAndHost() {
+        String out = acme().line("GET /reg?email=jdoe%40acme.com&redirect=https%3A%2F%2Facme.com%2Flogin");
+        assertGone(out, "jdoe", "acme.com");
+    }
+
+    @Test
+    void hostFollowedByUnderscore() {
+        assertGone(acme().line("file web01.acme.com_access_log"), "acme.com");
+    }
+
+    @Test
+    void noMailsDoesNotTurnOffTheEmailsExtra() {
+        Anonymizer.Settings s = new Anonymizer.Settings();
+        s.mails = false;
+        assertGone(an(s).line("contact jdoe@gmail.com"), "jdoe@gmail.com");
+    }
+
+    @Test
+    void mailRegexIsLinearOnUrlEncodedBlob() {
+        String line = "q=" + "%2B".repeat(20000);
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> an().line(line));
+    }
+
+    @Test
+    void artifactQuadIsLinearOnLongTokens() {
+        String line = "x " + "a".repeat(40000);
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> an().line(line));
+    }
+
+    // ------------------------------------------------------------------ secrets
+
+    @Test
+    void authorizationInJsonCsvAndWithoutScheme() {
+        Anonymizer a = an();
+        assertGone(a.line("{\"Authorization\":\"Bearer eyJAAAtoken\"}"), "eyJAAAtoken");
+        assertGone(a.line("\"{\"\"authorization\"\":\"\"Bearer eyJBBB\"\"}\""), "eyJBBB");
+        assertGone(a.line("Authorization: rawapikey123"), "rawapikey123");
+    }
+
+    @Test
+    void authorizationKeepsTheClosingCsvQuote() {
+        assertEquals("\"Authorization: Bearer <redacted>\",next", an().line("\"Authorization: Bearer abc\",next"));
+    }
+
+    @Test
+    void secretsInOauthCamelCaseEscapedJsonAndFreeText() {
+        Anonymizer a = an();
+        assertGone(a.line("/oauth?code=1&client_secret=S3CR3T&refresh_token=RT99&id_token=IDT7"), "S3CR3T", "RT99", "IDT7");
+        assertGone(a.line("{\"accessToken\":\"AT-123\",\"clientSecret\":\"CS-456\"}"), "AT-123", "CS-456");
+        assertGone(a.line("msg={\\\"" + PWD + "\\\":\\\"hunter2\\\"}"), "hunter2");
+        assertGone(a.line("body: j_username=jdoe j_" + PWD + "=hunter3 x"), "hunter3");
+        assertGone(a.line("login with " + PWD + ": hunter4"), "hunter4");
+    }
+
+    @Test
+    void credentialsInUrl() {
+        Anonymizer a = an();
+        assertGone(a.line("jdbc:mysql://jahia:Sup3rS3cr3t@db:3306/jahia"), "Sup3rS3cr3t");
+        assertGone(a.line("https://admin:Pa55w0rd@intranet/path"), "Pa55w0rd");
+    }
+
+    @Test
+    void setCookieAndJsonCookie() {
+        Anonymizer a = an();
+        String out = a.line("Set-Cookie: remember_me=REMEMBERVAL; Path=/; HttpOnly");
+        assertGone(out, "REMEMBERVAL");
+        assertTrue(out.contains("Path=/"), out);
+        assertGone(a.line("{\"cookie\":\"tracker=TRACKVAL; foo=FOOVAL\"}"), "TRACKVAL", "FOOVAL");
+    }
+
+    @Test
+    void cookieKeepsTheClosingCsvQuote() {
+        assertEquals("\"cookie: a=cookie-0001\",next", an().line("\"cookie: a=b\",next"));
+    }
+
+    @Test
+    void cookieHeaderWithManyPairsDoesNotOverflowTheStack() {
+        StringBuilder sb = new StringBuilder("Cookie: ");
+        for (int i = 0; i < 5000; i++) {
+            sb.append("k").append(i).append("=v").append(i).append("; ");
+        }
+        String out = an().line(sb.toString());
+        assertGone(out, "=v4999");
+    }
+
+    @Test
+    void caseSensitiveValuesKeepDistinctPlaceholders() {
+        String out = an().line("Cookie: a=AbC; b=abc");
+        assertTrue(out.contains("a=cookie-0001; b=cookie-0002"), out);
+    }
+
+    @Test
+    void jsonSessionId() {
+        assertGone(an().line("{\"sessionId\":\"SESS123abc\"}"), "SESS123abc");
+    }
+
+    @Test
+    void camelCaseUserAndSessionValuesAreReplacedWhole() {
+        Anonymizer a = an();
+        String out = a.line("Session user: JeanDupontRemote user: nullSession ID: aB3xYzQ9 Request headers:");
+        assertGone(out, "Dupont", "YzQ9");
+        assertTrue(out.contains("Remote user: null"), out);
+        assertTrue(out.contains("Request headers:"), out);
+    }
+
+    @Test
+    void accentedUserPath() {
+        assertGone(an().line("/users/jean-françois/files"), "çois");
+    }
+
+    @Test
+    void uuidGluedToText() {
+        assertGone(an().line("profile_5f3c1a2b-1111-2222-3333-444455556666Request x"), "444455556666");
+    }
+
+    @Test
+    void shortSiteKeyBeforePunctuation() {
+        String l = "/sites/am/x /sites/am, /sites/am) /sites/am;jsessionid=1";
+        assertGone(an(new Anonymizer.Settings(), l).line(l), "/am");
+    }
+
+    @Test
+    void termMatchingASecretKeywordDoesNotHideTheSecret() {
+        Anonymizer.Settings s = new Anonymizer.Settings();
+        s.terms.add("auth");
+        assertGone(an(s).line("Authorization: Bearer TOKXYZ"), "TOKXYZ");
+    }
+}

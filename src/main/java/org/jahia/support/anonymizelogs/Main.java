@@ -1,0 +1,697 @@
+package org.jahia.support.anonymizelogs;
+
+import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.PrintStream;
+import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.GZIPInputStream;
+
+/** Command line entry point. */
+public final class Main {
+
+    static final String PROG = "anonymize-logs";
+
+    static final String HELP = String.join("\n",
+            "usage: anonymize-logs [-p NAME | -c FILE] [options] FILE...",
+            "",
+            "Anonymise a Datadog log export (CSV) before sharing it.",
+            "",
+            "USAGE",
+            "  anonymize-logs extract-2026-11-04T08_37_19.998Z.csv",
+            "  anonymize-logs -p acme extract-2026-11-04T08_37_19.998Z.csv",
+            "",
+            "  Writes, in the CURRENT directory:",
+            "    extract-2026-11-04T08_37_19.998Z.anonymized.csv      -> the file you may share",
+            "    extract-2026-11-04T08_37_19.998Z.anonymized.map.csv  -> re-identification map,",
+            "                                                            NEVER share it (mode 600)",
+            "  and prints a report on stderr. Read the report: an anonymiser you do not",
+            "  verify is worse than none.",
+            "",
+            "WHAT IS REPLACED (stable placeholders, so counts and correlations still work)",
+            "  addresses  IPv4 / IPv6                 -> RFC 5737, then 198.18.0.0/15; RFC 3849",
+            "  hosts      FQDNs under a listed domain  -> host-NNNN.example.invalid",
+            "  e-mails    under a listed domain        -> user-NNNN@example.invalid",
+            "  sites      /sites/<key> + derived names -> site-NNNN (keys discovered automatically)",
+            "  terms      listed strings, anywhere     -> term-NNNN (case-insensitive, inside words)",
+            "  extras     ON by default, see EXTRAS    -> session-NNNN, cookie-NNNN, account-NNNN, ...",
+            "",
+            "CONFIGURATION FILE / PROFILES",
+            "  Domains, terms and extras live in a file, so the command stays one argument.",
+            "  A profile is a named file, NAME.conf, looked up in two folders:",
+            "    personal  ~/.config/anonymize-logs/        ($ANONYMIZE_LOGS_HOME), wins",
+            "    shared    profiles/ of the repository, kept up to date by the team",
+            "  First found wins:",
+            "    1. --config FILE                  any file",
+            "    2. --profile NAME (-p NAME)       NAME.conf, personal then shared",
+            "    3. ./anonymize-logs.conf          file in the current (case) folder",
+            "    4. default.conf                   personal then shared",
+            "  --list-profiles shows the profiles found. Start one with:",
+            "    anonymize-logs --sample-config > profiles/acme.conf     (shared, commit it)",
+            "",
+            "  Format, sections with one value per line, # for comments:",
+            "    [domains]          hostnames and e-mails under these suffixes are replaced",
+            "    [terms]            literal strings replaced anywhere (min. 3 characters)",
+            "    [without]          extra categories to turn off (all on by default)",
+            "    [sites]            extra site keys not seen under /sites/",
+            "    [keep]             regex of addresses never to replace, one per line",
+            "",
+            "  Built-in domains, always added: " + String.join(", ", Anonymizer.DEFAULT_DOMAINS),
+            "  Command-line -d / -t / -s / -w / -k are ADDED to the file, never replace it.",
+            "",
+            "EXTRAS (all on by default, --without NAME to turn one off)",
+            Anonymizer.EXTRA.entrySet().stream().map(e -> String.format("  %-11s %s", e.getKey(), e.getValue()))
+                    .collect(java.util.stream.Collectors.joining("\n")),
+            "",
+            "OPTIONS",
+            "  -p, --profile NAME     use profile NAME.conf (personal folder, then profiles/)",
+            "  -c, --config FILE      use this configuration file",
+            "      --no-config        ignore any configuration file (built-in domains only)",
+            "      --list-profiles    list the profiles found and exit",
+            "      --sample-config    print an example profile and exit",
+            "  -o, --out FILE         output file, - for stdout (default ./<name>.anonymized.<ext>)",
+            "  -m, --map-out FILE     mapping file (default ./<name>.anonymized.map.<ext>)",
+            "      --no-map           do not write the mapping file",
+            "  -q, --quiet            no report on stderr",
+            "  -d, --domain DOMAIN    add a domain suffix; repeatable",
+            "  -t, --term STRING      add a literal term; repeatable",
+            "  -s, --site KEY         add a site key; repeatable",
+            "  -w, --without NAME     turn an extra category off; repeatable",
+            "  -k, --keep REGEX       never replace addresses matching this",
+            "      --terms-file FILE  extra terms, one per line",
+            "  -j, --threads N        worker threads (default: cores, max 8). With N > 1 placeholder numbers",
+            "                         follow the workers, not the file order; -j 1 is reproducible",
+            "      --style token      <ip-0001> instead of documentation addresses (default: doc)",
+            "      --no-default-domains  do not add the built-in domains",
+            "      --no-hosts / --no-mails / --no-sites   leave that category alone",
+            "      --version-list FILE   extra version strings to leave alone",
+            "      --no-version-list     disable the built-in Jahia versions",
+            "  -h, --help             this help",
+            "",
+            "INPUT",
+            "  Datadog Log Explorer > Export > Download as CSV (Date,Host,Service,Content).",
+            "  Also: plain .log, gzip, UTF-16, several files (joined, one header kept),",
+            "  - for stdin (output to stdout, no mapping file unless -m FILE).",
+            "",
+            "KNOWN LIMITS",
+            "  Only what is listed is anonymised: a brand, hostname or person name that is",
+            "  not in [domains]/[terms] stays visible. Grep the output for the customer",
+            "  name before sharing. Personal names in free text are not detected.",
+            "");
+
+    /** Parsed command line. */
+    static final class Args {
+        List<String> files = new ArrayList<>();
+        String config;
+        String profile;
+        boolean noConfig;
+        boolean listProfiles;
+        boolean sampleConfig;
+        boolean help;
+        String out;
+        String mapOut;
+        boolean noMap;
+        boolean quiet;
+        List<String> domains = new ArrayList<>();
+        List<String> terms = new ArrayList<>();
+        List<String> sites = new ArrayList<>();
+        List<String> without = new ArrayList<>();
+        List<String> keep = new ArrayList<>();
+        String termsFile;
+        String style = "doc";
+        boolean noDefaultDomains;
+        boolean noHosts;
+        boolean noMails;
+        boolean noSites;
+        String versionList;
+        boolean noVersionList;
+        /** Worker threads for pass 2; 1 keeps the sequential, reproducible numbering. */
+        int threads = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
+    }
+
+    public static void main(String[] argv) {
+        int code;
+        try {
+            code = run(argv, System.out, System.err);
+        } catch (Config.UsageException e) {
+            System.err.println(PROG + ": " + e.getMessage());
+            code = 2;
+        } catch (IOException e) {
+            System.err.println(PROG + ": " + e.getMessage());
+            code = 1;
+        }
+        System.exit(code);
+    }
+
+    static Args parse(String[] argv) {
+        Args a = new Args();
+        boolean onlyFiles = false;
+        for (int i = 0; i < argv.length; i++) {
+            String arg = argv[i];
+            if (onlyFiles || "-".equals(arg) || !arg.startsWith("-")) {
+                a.files.add(arg);
+                continue;
+            }
+            if ("--".equals(arg)) {
+                onlyFiles = true;
+                continue;
+            }
+            String value = null;
+            int eq = arg.indexOf('=');
+            if (arg.startsWith("--") && eq > 0) {
+                value = arg.substring(eq + 1);
+                arg = arg.substring(0, eq);
+            }
+            switch (arg) {
+                case "-h": case "--help": a.help = true; break;
+                case "--no-config": a.noConfig = true; break;
+                case "--list-profiles": a.listProfiles = true; break;
+                case "--sample-config": a.sampleConfig = true; break;
+                case "--no-map": a.noMap = true; break;
+                case "-q": case "--quiet": a.quiet = true; break;
+                case "--no-default-domains": a.noDefaultDomains = true; break;
+                case "--no-hosts": a.noHosts = true; break;
+                case "--no-mails": a.noMails = true; break;
+                case "--no-sites": a.noSites = true; break;
+                case "--no-version-list": a.noVersionList = true; break;
+                case "-r": case "--report": break; // report is on by default, kept for old scripts
+                default:
+                    if (value == null) {
+                        if (i + 1 >= argv.length) {
+                            throw new Config.UsageException("option " + arg + " needs a value (see --help)");
+                        }
+                        value = argv[++i];
+                    }
+                    switch (arg) {
+                        case "-p": case "--profile": a.profile = value; break;
+                        case "-c": case "--config": a.config = value; break;
+                        case "-o": case "--out": a.out = value; break;
+                        case "-m": case "--map-out": a.mapOut = value; break;
+                        case "-d": case "--domain": a.domains.add(value); break;
+                        case "-t": case "--term": a.terms.add(value); break;
+                        case "-s": case "--site": a.sites.add(value); break;
+                        case "-w": case "--without":
+                        case "-a": case "--also": // legacy: extras are on by default, value only checked
+                            if (!Anonymizer.EXTRA.containsKey(value)) {
+                                throw new Config.UsageException(arg + ": invalid choice '" + value + "', expected one of "
+                                        + String.join(", ", Anonymizer.EXTRA.keySet()));
+                            }
+                            if (arg.endsWith("without") || "-w".equals(arg)) {
+                                a.without.add(value);
+                            }
+                            break;
+                        case "-k": case "--keep": a.keep.add(value); break;
+                        case "--terms-file": a.termsFile = value; break;
+                        case "--version-list": a.versionList = value; break;
+                        case "-j": case "--threads":
+                            try {
+                                a.threads = Integer.parseInt(value);
+                            } catch (NumberFormatException e) {
+                                a.threads = 0;
+                            }
+                            if (a.threads < 1 || a.threads > 64) {
+                                throw new Config.UsageException(arg + ": expected a number of threads between 1 and 64");
+                            }
+                            break;
+                        case "--style":
+                            if (!"doc".equals(value) && !"token".equals(value)) {
+                                throw new Config.UsageException("--style: expected doc or token");
+                            }
+                            a.style = value;
+                            break;
+                        default:
+                            throw new Config.UsageException("unknown option " + arg + " (see --help)");
+                    }
+            }
+        }
+        return a;
+    }
+
+    /** extract.csv -> extract.anonymized.csv and extract.anonymized.map.csv, in the current directory. */
+    static String[] defaultOutputs(String src) {
+        String base = Paths.get(src).getFileName().toString();
+        if (base.endsWith(".gz")) {
+            base = base.substring(0, base.length() - 3);
+        }
+        int dot = base.lastIndexOf('.');
+        // Python splitext: a dot that only starts the name is not an extension.
+        boolean leadingDotsOnly = dot >= 0 && base.substring(0, dot).chars().allMatch(c -> c == '.');
+        String stem = dot < 0 || leadingDotsOnly ? base : base.substring(0, dot);
+        String ext = dot < 0 || leadingDotsOnly ? ".log" : base.substring(dot);
+        return new String[] {stem + ".anonymized" + ext, stem + ".anonymized.map" + ext};
+    }
+
+    static int run(String[] argv, PrintStream stdout, PrintStream stderr) throws IOException {
+        Args a = parse(argv);
+        if (a.help) {
+            stdout.print(HELP);
+            return 0;
+        }
+        if (a.sampleConfig) {
+            stdout.print(Config.SAMPLE);
+            return 0;
+        }
+        if (a.listProfiles) {
+            List<Path> dirs = Config.profileDirs();
+            for (Path d : dirs) {
+                String kind = d.equals(Config.bundledDir()) ? "shared (repository)" : "personal";
+                stdout.println(kind + ": " + d + (java.nio.file.Files.isDirectory(d) ? "" : "  (does not exist)"));
+                for (String n : Config.listProfiles(d)) {
+                    stdout.println("  " + n);
+                }
+            }
+            if (Config.bundledDir() == null) {
+                stdout.println("shared (repository): not found");
+            }
+            return 0;
+        }
+        if (a.config != null && a.profile != null) {
+            throw new Config.UsageException("use --config or --profile, not both");
+        }
+        if (a.files.isEmpty()) {
+            throw new Config.UsageException("give the Datadog CSV to anonymise (see --help)");
+        }
+
+        Path confPath = a.noConfig ? null : Config.find(a.config, a.profile);
+        Config conf = Config.read(confPath);
+
+        Anonymizer.Settings s = new Anonymizer.Settings();
+        s.domains.addAll(conf.get("domains"));
+        s.domains.addAll(a.domains);
+        s.terms.addAll(conf.get("terms"));
+        s.terms.addAll(a.terms);
+        s.extraSites.addAll(conf.get("sites"));
+        s.extraSites.addAll(a.sites);
+        s.without.addAll(conf.get("without"));
+        s.without.addAll(a.without);
+        s.keep.addAll(conf.get("keep"));
+        s.keep.addAll(a.keep);
+        s.defaultDomains = !a.noDefaultDomains;
+        s.hosts = !a.noHosts;
+        s.mails = !a.noMails;
+        s.sites = !a.noSites;
+        s.tokenStyle = "token".equals(a.style);
+        if (a.noVersionList) {
+            s.versions.clear();
+        }
+        if (a.versionList != null) {
+            s.versions.addAll(readList(Paths.get(a.versionList)));
+        }
+        if (a.termsFile != null) {
+            s.terms.addAll(readList(Paths.get(a.termsFile)));
+        }
+
+        String first = a.files.get(0);
+        String[] defaults = defaultOutputs("-".equals(first) ? "stdin.log" : first);
+        String out = a.out != null ? a.out : ("-".equals(first) ? "-" : defaults[0]);
+        String mapOut = defaultMap(a.files.toArray(new String[0]), a.mapOut, a.noMap);
+        if (out != null && mapOut != null && !"-".equals(out)
+                && Paths.get(out).toAbsolutePath().normalize().equals(Paths.get(mapOut).toAbsolutePath().normalize())) {
+            throw new Config.UsageException("--out and --map-out are the same file " + out
+                    + ": the mapping would replace the anonymised output");
+        }
+        for (String target : new String[] {out, mapOut}) {
+            if (target == null || "-".equals(target)) {
+                continue;
+            }
+            Path t = Paths.get(target).toAbsolutePath().normalize();
+            for (String f : a.files) {
+                if (!"-".equals(f) && t.equals(Paths.get(f).toAbsolutePath().normalize())) {
+                    throw new Config.UsageException("refusing to overwrite the input file " + target);
+                }
+            }
+        }
+
+        // Fail before writing anything: a partly read input that exits 0 hands you a file you believe is clean.
+        for (String f : a.files) {
+            if (!"-".equals(f) && !Files.isRegularFile(Paths.get(f))) {
+                throw new Config.UsageException("no such file: " + f);
+            }
+        }
+
+        // stdin can only be read once: spool it to a private temp file, then treat it as a file.
+        List<Path> inputs = new ArrayList<>();
+        Path spool = null;
+        try {
+            for (String f : a.files) {
+                if ("-".equals(f)) {
+                    if (spool == null) {
+                        spool = Files.createTempFile("anonymize-logs-stdin.", ".tmp",
+                                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                        Files.copy(System.in, spool, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    inputs.add(spool);
+                } else {
+                    inputs.add(Paths.get(f));
+                }
+            }
+
+            // Pass 1, streamed: site-key discovery needs the whole input before the first line is written.
+            // It also fails early on binary input and checks the input is not empty.
+            java.util.Set<String> siteKeys = new java.util.LinkedHashSet<>();
+            boolean[] content = {false};
+            Input.forEachLine(inputs, line -> {
+                if (!content[0] && !line.isBlank()) {
+                    content[0] = true;
+                }
+                s.discoverSitesIn(line, siteKeys);
+            });
+            if (!content[0]) {
+                throw new Config.UsageException("input is empty, nothing written");
+            }
+            siteKeys.addAll(s.sites ? s.extraSites : List.of());
+
+            Anonymizer an;
+            try {
+                an = s.anonymizer(siteKeys);
+            } catch (IllegalArgumentException e) {
+                throw new Config.UsageException(e.getMessage());
+            }
+
+            List<String> overwritten = new ArrayList<>();
+            for (String target : new String[] {out, mapOut}) {
+                if (target != null && !"-".equals(target) && Files.isRegularFile(Paths.get(target))) {
+                    overwritten.add(target);
+                }
+            }
+
+            // Pass 2, streamed.
+            if ("-".equals(out)) {
+                Writer w = new BufferedWriter(new OutputStreamWriter(stdout, StandardCharsets.UTF_8), 1 << 16);
+                anonymiseAll(inputs, an, a.threads, w);
+                w.flush();
+                // PrintStream swallows write errors (closed pipe, full disk): a truncated output must not exit 0.
+                if (stdout.checkError()) {
+                    throw new IOException("cannot write the output to stdout (closed pipe or full disk), the output is incomplete");
+                }
+            } else {
+                Path target = Paths.get(out);
+                if (Files.exists(target) && !Files.isRegularFile(target)) {
+                    // /dev/null, a named pipe: no temp file next to it, write directly.
+                    try (Writer w = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(target), StandardCharsets.UTF_8),
+                            1 << 16)) {
+                        anonymiseAll(inputs, an, a.threads, w);
+                    }
+                } else {
+                    // Written next to the target, then moved: a crash halfway leaves no half file that looks complete.
+                    Path tmp = tempNextTo(target);
+                    try (Writer w = new BufferedWriter(new OutputStreamWriter(Files.newOutputStream(tmp), StandardCharsets.UTF_8),
+                            1 << 16)) {
+                        anonymiseAll(inputs, an, a.threads, w);
+                    } catch (IOException | RuntimeException | Error e) {
+                        Files.deleteIfExists(tmp);
+                        throw e;
+                    }
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                }
+            }
+
+            if (mapOut != null) {
+                writeMap(Paths.get(mapOut), an);
+            }
+            if (!a.quiet) {
+                Report r = new Report(an, confPath, out, mapOut, overwritten, a.files);
+                r.print(stderr);
+            }
+            return 0;
+        } finally {
+            if (spool != null) {
+                Files.deleteIfExists(spool);
+            }
+        }
+    }
+
+    /** Lines per batch handed to a worker, and the size that closes a batch early (lines can be 1 MB). */
+    static final int BATCH_LINES = 2048;
+    static final int BATCH_CHARS = 1 << 20;
+
+    /**
+     * Pass 2. With one thread, line by line. With several, lines are cut into batches, anonymised by worker
+     * threads that share the placeholder pools, and written back in input order. At most 2 batches per thread
+     * are in flight, so memory stays bounded whatever the input size.
+     *
+     * <p>Placeholder numbers then follow the order in which the workers meet the values, not the file order:
+     * a value still gets one placeholder in the whole file, but host-0003 may name another host than in a
+     * sequential run. {@code -j 1} gives the reproducible, file-order numbering.</p>
+     */
+    static void anonymiseAll(List<Path> inputs, Anonymizer an, int threads, Writer w) throws IOException {
+        if (threads <= 1) {
+            Input.forEachLine(inputs, line -> w.write(an.line(line)));
+            return;
+        }
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
+            Thread t = new Thread(r, "anonymize-worker");
+            t.setDaemon(true);
+            return t;
+        });
+        List<Anonymizer> workers = java.util.Collections.synchronizedList(new ArrayList<>());
+        ThreadLocal<Anonymizer> local = ThreadLocal.withInitial(() -> {
+            Anonymizer x = an.worker();
+            workers.add(x);
+            return x;
+        });
+        java.util.ArrayDeque<java.util.concurrent.Future<String>> inflight = new java.util.ArrayDeque<>();
+        class Batch {
+            List<String> lines = new ArrayList<>();
+            long chars;
+
+            void submit() throws IOException {
+                if (lines.isEmpty()) {
+                    return;
+                }
+                List<String> b = lines;
+                lines = new ArrayList<>();
+                chars = 0;
+                inflight.add(ex.submit(() -> {
+                    Anonymizer x = local.get();
+                    StringBuilder sb = new StringBuilder();
+                    for (String l : b) {
+                        sb.append(x.line(l));
+                    }
+                    return sb.toString();
+                }));
+                while (inflight.size() > 2 * threads) {
+                    writeNext();
+                }
+            }
+
+            void writeNext() throws IOException {
+                try {
+                    w.write(inflight.poll().get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted", e);
+                } catch (java.util.concurrent.ExecutionException e) {
+                    Throwable c = e.getCause();
+                    if (c instanceof RuntimeException) {
+                        throw (RuntimeException) c;
+                    }
+                    if (c instanceof Error) {
+                        throw (Error) c;
+                    }
+                    throw new IOException(c);
+                }
+            }
+        }
+        Batch batch = new Batch();
+        try {
+            Input.forEachLine(inputs, line -> {
+                batch.lines.add(line);
+                batch.chars += line.length();
+                if (batch.lines.size() >= BATCH_LINES || batch.chars >= BATCH_CHARS) {
+                    batch.submit();
+                }
+            });
+            batch.submit();
+            while (!inflight.isEmpty()) {
+                batch.writeNext();
+            }
+        } finally {
+            ex.shutdownNow();
+        }
+        for (Anonymizer x : workers) {
+            an.st.add(x.st);
+        }
+    }
+
+    /** Default mapping file: next to the output, none for stdin unless asked (no stray map in the cwd). */
+    static String defaultMap(String[] files, String explicit, boolean noMap) {
+        if (noMap) {
+            return null;
+        }
+        if (explicit != null) {
+            return explicit;
+        }
+        if ("-".equals(files[0])) {
+            return null;
+        }
+        return defaultOutputs(files[0])[1];
+    }
+
+    /** One value per line; blank lines, comments (even indented) and a UTF-8 BOM are ignored. */
+    static List<String> readList(Path p) throws IOException {
+        List<String> out = new ArrayList<>();
+        for (String l : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+            String t = Config.stripBom(l).strip();
+            if (!t.isEmpty() && !t.startsWith("#")) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    /** Whole decoded text of one file (tests, small inputs); the run itself streams through {@link Input}. */
+    static String readText(String f) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        Input.forEachLine(List.of(Paths.get(f)), sb::append);
+        return sb.toString();
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        in.transferTo(bos);
+        return bos.toByteArray();
+    }
+
+    static Path tempNextTo(Path target) throws IOException {
+        Path dir = target.toAbsolutePath().getParent();
+        return Files.createTempFile(dir, "." + target.getFileName() + ".", ".tmp");
+    }
+
+    /** Created with mode 600 from the start (temp file in the same folder, then moved), not chmod-ed afterwards. */
+    static void writeMap(Path p, Anonymizer an) throws IOException {
+        StringBuilder sb = new StringBuilder("# re-identification map, handle as sensitive\nkind,original,placeholder\n");
+        for (Map.Entry<String, Map<String, String>> kind : an.mappings().entrySet()) {
+            for (Map.Entry<String, String> e : kind.getValue().entrySet()) {
+                sb.append(kind.getKey()).append(',').append(csv(e.getKey())).append(',').append(csv(e.getValue())).append('\n');
+            }
+        }
+        Path dir = p.toAbsolutePath().getParent();
+        Path tmp;
+        try {
+            tmp = Files.createTempFile(dir, "." + p.getFileName() + ".", ".tmp",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        } catch (UnsupportedOperationException e) {
+            tmp = Files.createTempFile(dir, "." + p.getFileName() + ".", ".tmp"); // non-POSIX file system (Windows)
+        }
+        try {
+            Files.write(tmp, sb.toString().getBytes(StandardCharsets.UTF_8), StandardOpenOption.TRUNCATE_EXISTING);
+            Files.move(tmp, p, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    /** RFC 4180 quoting, only when needed: a cookie value or a term may contain a comma or a quote. */
+    static String csv(String v) {
+        if (v.indexOf(',') < 0 && v.indexOf('"') < 0 && v.indexOf('\n') < 0) {
+            return v;
+        }
+        return '"' + v.replace("\"", "\"\"") + '"';
+    }
+
+    /** The run summary on stderr: what was used, what was replaced, and what the engineer must check. */
+    static final class Report {
+        private final Anonymizer an;
+        private final Path confPath;
+        private final String out;
+        private final String mapOut;
+        private final List<String> overwritten;
+        private final List<String> inputs;
+        private final List<String> checks = new ArrayList<>();
+
+        Report(Anonymizer an, Path confPath, String out, String mapOut, List<String> overwritten, List<String> inputs) {
+            this.an = an;
+            this.confPath = confPath;
+            this.out = out;
+            this.mapOut = mapOut;
+            this.overwritten = overwritten;
+            this.inputs = inputs;
+        }
+
+        void print(PrintStream e) {
+            Anonymizer.Stats st = an.st;
+            List<String> terms = an.settings.terms;
+            Path shadowed = Config.shadowedShared(confPath);
+            e.println("config      : " + (confPath == null ? "none (built-in domains only)" : confPath));
+            e.println("output      : " + ("-".equals(out) ? "stdout" : out));
+            e.println("mapping     : " + (mapOut == null ? "not written" + ("-".equals(inputs.get(0)) ? " (stdin: use -m FILE)" : "")
+                    : mapOut + "  (never share this file)"));
+            e.println("domains     : " + String.join(", ", an.domains));
+            e.println("terms       : " + terms.size() + " listed");
+            e.println("extras      : " + (an.settings.without.isEmpty() ? "all" : "all except " + String.join(", ", an.settings.without)));
+            e.println();
+            e.println(String.format("addresses   : %-6d distinct, %d occurrences", an.pool.map.size(), st.v4 + st.v6));
+            e.println(String.format("hostnames   : %-6d distinct, %d occurrences", an.hosts.map.size(), st.hosts));
+            e.println(String.format("e-mails     : %-6d distinct, %d occurrences", an.mails.map.size(), st.mails));
+            e.println(String.format("site keys   : %-6d distinct, %d occurrences", an.sites.map.size(), st.sites)
+                    + (an.sites.map.isEmpty() ? "" : "  (" + String.join(", ", Anonymizer.sorted(an.sites.map.keySet())) + ")"));
+            e.println(String.format("terms       : %-6d distinct, %d occurrences", an.terms.map.size(), st.terms)
+                    + (st.termForms.isEmpty() ? "" : "  (forms seen: " + String.join(", ", st.termForms) + ")"));
+            for (Map.Entry<String, Integer> x : st.extra.entrySet()) {
+                e.println(String.format("%-11s : %d", x.getKey(), x.getValue()));
+            }
+            e.println(String.format("versions kept: %d known, %d from an artifact name on the line, %d from context",
+                    st.knownVersion, st.lineVersion, st.versionLike));
+            if (st.kept > 0) {
+                e.println("kept by --keep: " + st.kept);
+            }
+
+            if (terms.isEmpty()) {
+                checks.add("no term listed: the customer's brand names stay visible (use -p NAME or -t TERM)");
+            }
+            if (!an.settings.without.isEmpty()) {
+                checks.add("turned off, these values stay in the output: " + String.join(", ", an.settings.without));
+            }
+            if (!st.versionSamples.isEmpty()) {
+                List<String> v = new ArrayList<>(st.versionSamples);
+                checks.add("kept as versions from the context, NOT anonymised if one is a real address: "
+                        + String.join(", ", v.subList(0, Math.min(8, v.size()))) + (v.size() > 8 ? " ..." : ""));
+            }
+            if (!st.unknownShape.isEmpty()) {
+                checks.add("replaced, but shaped like a Jahia version missing from the version list: "
+                        + String.join(", ", st.unknownShape));
+            }
+            if (st.notAnIp > 0) {
+                checks.add(st.notAnIp + " dotted number(s) looked like an address but are not valid, left as is");
+            }
+            for (String t : an.termWarnings) {
+                checks.add(t);
+            }
+            for (String f : overwritten) {
+                checks.add("overwritten: " + f + (f.equals(mapOut)
+                        ? " (placeholders of a file you already shared may no longer match this mapping)" : ""));
+            }
+            for (String f : inputs) {
+                if (f.contains(".anonymized.")) {
+                    checks.add("the input " + f + " looks already anonymised: the mapping maps placeholders, not real values");
+                }
+            }
+            if (shadowed != null) {
+                checks.add("your personal profile hides the shared one: " + shadowed);
+            }
+            e.println();
+            for (String c : checks) {
+                e.println("CHECK: " + c);
+            }
+            e.println("NEXT : grep the output for the customer's name, people's names and anything the profile does not list,"
+                    + " before you share it");
+        }
+    }
+}
