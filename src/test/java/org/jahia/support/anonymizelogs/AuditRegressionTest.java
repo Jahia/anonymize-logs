@@ -224,6 +224,15 @@ class AuditRegressionTest {
         assertTrue(a.line("Session user: myuser x").contains("account-0001"));
     }
 
+    /** A Java object reference (Class@hash) is not an account, and the closing brace must survive. */
+    @Test
+    void javaObjectReferenceIsNotAnAccount() {
+        String l = "event properties {source=org.jahia.params.valves.LoginEngineAuthValveImpl@9738ba1d, "
+                + "user=org.jahia.services.usermanager.JahiaUserImpl@e7b199f8} to the topic org/jahia/usersgroups/login/LOGIN";
+        assertEquals(l, an().line(l));
+        assertEquals("map {user=account-0001} (login=account-0002)", an().line("map {user=jdoe} (login=jdoe2)"));
+    }
+
     @Test
     void accentedUserPath() {
         assertGone(an().line("/users/jean-françois/files"), "çois");

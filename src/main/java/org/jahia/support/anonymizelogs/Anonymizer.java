@@ -196,7 +196,9 @@ public final class Anonymizer {
     static final Pattern X_JSESSIONID = Pattern.compile("(?i)(jsessionid=)([^\\s;&\"'\\\\]+)", ASCII);
     /** user=[jdoe] (org.jahia.bin.Render), user=jdoe, username=, j_username=, login= in URLs and bodies. */
     static final Pattern X_USER_PARAM = Pattern.compile(
-            "(?i)((?<![\\w-])(?:j_)?(?:user|username|login)=\\[?)([^\\]\\s&\"',;\\\\]+)", FLAGS);
+            "(?i)((?<![\\w-])(?:j_)?(?:user|username|login)=\\[?)([^\\]\\s&\"',;\\\\})]+)", FLAGS);
+    /** org.jahia.services.usermanager.JahiaUserImpl@e7b199f8: a Java object reference, not an account name. */
+    static final Pattern JAVA_OBJECT_REF = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)+@[0-9a-f]{1,16}", ASCII);
     static final Pattern X_USER_FIELD = Pattern.compile("(?i)((?:session|remote) user:\\s*)" + FIELD_VALUE, FLAGS);
     /** Jahia user nodes: /users/ab/cd/ef/jdoe (hashed) or /users/jdoe, also under /sites/x/users/. Any letter. */
     static final Pattern X_USER_PATH = Pattern.compile("(/users/)((?:[A-Za-z0-9]{2}/){3})?([\\p{L}\\p{N}._@%+-]+)", FLAGS);
@@ -736,7 +738,11 @@ public final class Anonymizer {
     }
 
     private String account(String v) {
-        return BUILTIN_USERS.contains(v.toLowerCase(Locale.ROOT)) || PLACEHOLDER.matcher(v).matches() ? v : accounts.get(v);
+        if (BUILTIN_USERS.contains(v.toLowerCase(Locale.ROOT)) || PLACEHOLDER.matcher(v).matches()
+                || JAVA_OBJECT_REF.matcher(v).matches()) {
+            return v;
+        }
+        return accounts.get(v);
     }
 
     /** A '-' preceded by 8 hex digits and followed by 4 hex digits and a '-': cheap test before the regex. */
