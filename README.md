@@ -20,17 +20,21 @@ Requirements: a JDK 11+ (the one you use for Jahia is fine) and Maven. No runtim
 ```bash
 git clone https://github.com/Jahia/anonymize-logs.git && cd anonymize-logs
 mvn package
-ln -s "$PWD/anonymize-logs.sh" ~/.local/bin/anonymize-logs     # ~/.local/bin must be on your PATH
+mkdir -p ~/.local/bin && ln -sf "$PWD/anonymize-logs.sh" ~/.local/bin/anonymize-logs
 anonymize-logs --list-profiles
 ```
+
+`~/.local/bin` must be on your `PATH`; if `anonymize-logs` is not found, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` and open a new terminal.
 
 `git pull && mvn package` brings new rules and profiles. The launcher finds the jar in `target/`, uses `$JAVA_HOME/bin/java` when set, and passes `$JAVA_OPTS` to the JVM.
 
 ### Anonymise
 
+One Datadog export, then a whole directory (rotated logs included):
+
 ```bash
-anonymize-logs -p acme extract-2026-11-04T08_37_19.998Z.csv     # one Datadog export
-anonymize-logs -p acme -o node1-anonymized node1/                # a whole directory, rotated logs included
+anonymize-logs -p acme extract-2026-11-04T08_37_19.998Z.csv
+anonymize-logs -p acme -o node1-anonymized node1/
 ```
 
 `-p acme` loads the customer profile (`profiles/acme.conf`). Without a profile, addresses, sessions, users, e-mails, UUIDs and site keys are still replaced, but the customer's brand names and domains are not: the report says so.
@@ -73,8 +77,10 @@ A profile lists what is specific to one customer: domains, brand names, environm
 
 **Create one for every customer you work with**, in particular for the customers who refused AI: five minutes, and every engineer who shares their logs afterwards is covered.
 
+Start from the sample, then replace every value:
+
 ```bash
-anonymize-logs --sample-config > profiles/acme.conf      # then replace every value
+anonymize-logs --sample-config > profiles/acme.conf
 ```
 
 ```ini
@@ -186,6 +192,8 @@ anonymize-logs [-p NAME | -c FILE] [options] FILE|DIR...
 4. If the leak was a missing term, fix the profile in `profiles/` instead. `mvn package` checks every profile.
 5. Add the feature to `CHANGELOG.md` under `Unreleased`.
 
+In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh they become arguments of the command (`ln … # comment` fails). Put the explanation in a sentence above the block.
+
 ### Layout
 
 | Path | What |
@@ -206,6 +214,6 @@ anonymize-logs [-p NAME | -c FILE] [options] FILE|DIR...
 SonarQube project `Jahia_anonymize-logs_7c07532d-a356-41df-b2f7-6d18e995afff` on sonarqube.jahia.com (key and URL in `pom.xml`). The token comes from your Keychain, never from the command line:
 
 ```bash
-security add-generic-password -a "$USER" -s sonarqube.jahia.com -w      # once
+security add-generic-password -a "$USER" -s sonarqube.jahia.com -w
 SONAR_TOKEN="$(security find-generic-password -a "$USER" -s sonarqube.jahia.com -w)" mvn clean verify sonar:sonar
 ```
