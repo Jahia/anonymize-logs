@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - End-to-end tests of the command line (`MainTest`) and one regression test per audit finding (`AuditRegressionTest`).
 - Report ends with `CHECK:` lines and a `NEXT:` reminder; warns on overwritten files, already-anonymised input, a personal profile hiding the shared one, and terms that collide with placeholder words.
 - Site keys are also discovered from `siteKey=` parameters.
+- The `users` extra also covers `user=[jdoe]` (org.jahia.bin.Render log) and `user=`, `username=`, `j_username=`, `login=` parameters.
 
 ### Changed
 - The input is streamed in two passes instead of being loaded in memory: memory no longer grows with the file size (a 153 MB export runs with `-Xmx256m`); `JAVA_OPTS` is passed by the launcher. stdin is spooled to a private temp file.

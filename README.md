@@ -133,7 +133,7 @@ anonymize-logs -p acme extract.csv -t newbrand
 | Secrets in URLs and JSON | password, token, api key or secret parameter / key | `<redacted>` | extra `passwords` |
 | Cookie values (names kept) | `cookie: ppcSource=google; context-profile-id=fd0f…` | `ppcSource=cookie-0001; context-profile-id=00000000-…-000000000001` | extra `cookies` |
 | Session ids | `Session ID: 107f…`, `JSESSIONID=…`, `;jsessionid=…` | `session-0001` | extras `sessions`, `jsessionid` |
-| User accounts | `Session user: jdoe`, `/users/ab/cd/ef/jdoe` | `account-0001`, `/users/00/00/00/account-0001` | extra `users` |
+| User accounts | `user=[jdoe]` (render log), `username=` / `j_username=` / `login=`, `Session user: jdoe`, `/users/ab/cd/ef/jdoe` | `account-0001`, `/users/00/00/00/account-0001` | extra `users` |
 | Every e-mail, any domain | `x@gmail.com` | `user-0002@example.invalid` | extra `emails` |
 | UUIDs (JCR ids, jExperience profile ids) | `123e4567-e89b-…` | `00000000-0000-4000-8000-000000000001` | extra `uuids` |
 

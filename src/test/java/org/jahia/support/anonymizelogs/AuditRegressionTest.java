@@ -210,6 +210,20 @@ class AuditRegressionTest {
         assertTrue(out.contains("Request headers:"), out);
     }
 
+    /** org.jahia.bin.Render: "Rendered [...] user=[myuser] ip=[...] sessionID=...". */
+    @Test
+    void renderLogUserAndLoginParameters() {
+        Anonymizer a = an();
+        String out = a.line("2026-08-27 15:32:47,668 INFO  [http-nio-8880-exec-4,-] [org.jahia.bin.Render] Rendered "
+                + "[/cms/edit/default/en/sites/x/Welcome.html] user=[myuser] ip=[10.1.2.3] sessionID=ABC123] in [4ms]");
+        assertGone(out, "myuser", "10.1.2.3", "ABC123");
+        assertTrue(out.contains("user=[account-0001]"), out);
+        assertEquals("user=[guest] user=[root]", a.line("user=[guest] user=[root]"));
+        assertGone(a.line("POST /cms/login?username=jdoe&login=jdoe2 j_username=jdoe3 body"), "jdoe");
+        // same account as in the other formats
+        assertTrue(a.line("Session user: myuser x").contains("account-0001"));
+    }
+
     @Test
     void accentedUserPath() {
         assertGone(an().line("/users/jean-françois/files"), "çois");

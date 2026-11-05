@@ -147,7 +147,7 @@ public final class Anonymizer {
         x.put("cookies", "Cookie header values -> cookie-NNNN (session cookies -> session-NNNN)");
         x.put("sessions", "Session ID: / sessionid= values -> session-NNNN");
         x.put("jsessionid", ";jsessionid= / JSESSIONID= values -> session-NNNN");
-        x.put("users", "Session user:, Remote user:, /users/... paths -> account-NNNN");
+        x.put("users", "user=[..], username=, login=, Session user:, Remote user:, /users/... paths -> account-NNNN");
         x.put("emails", "every e-mail, not only the listed domains -> user-NNNN@example.invalid");
         x.put("uuids", "UUIDs (JCR identifiers, jExperience profile ids) -> stable placeholder UUID");
         EXTRA = java.util.Collections.unmodifiableMap(x);
@@ -194,6 +194,9 @@ public final class Anonymizer {
             + "(?=[\\s,;\\]&\"'\\\\]|(?-i:Session |Remote |Request |Method:|Protocol:|URL:)|$)";
     static final Pattern X_SESSION = Pattern.compile("(?i)(session[ _-]?id" + Q + "\\s*[=:]\\s*" + Q + ")" + FIELD_VALUE, FLAGS);
     static final Pattern X_JSESSIONID = Pattern.compile("(?i)(jsessionid=)([^\\s;&\"'\\\\]+)", ASCII);
+    /** user=[jdoe] (org.jahia.bin.Render), user=jdoe, username=, j_username=, login= in URLs and bodies. */
+    static final Pattern X_USER_PARAM = Pattern.compile(
+            "(?i)((?<![\\w-])(?:j_)?(?:user|username|login)=\\[?)([^\\]\\s&\"',;\\\\]+)", FLAGS);
     static final Pattern X_USER_FIELD = Pattern.compile("(?i)((?:session|remote) user:\\s*)" + FIELD_VALUE, FLAGS);
     /** Jahia user nodes: /users/ab/cd/ef/jdoe (hashed) or /users/jdoe, also under /sites/x/users/. Any letter. */
     static final Pattern X_USER_PATH = Pattern.compile("(/users/)((?:[A-Za-z0-9]{2}/){3})?([\\p{L}\\p{N}._@%+-]+)", FLAGS);
@@ -690,6 +693,9 @@ public final class Anonymizer {
             case "users":
                 if (lower.contains(" user:")) {
                     line = sub(name, X_USER_FIELD, line, r -> r.group(1) + account(r.group(2)));
+                }
+                if (lower.contains("user=") || lower.contains("username=") || lower.contains("login=")) {
+                    line = sub(name, X_USER_PARAM, line, r -> r.group(1) + account(r.group(2)));
                 }
                 if (lower.contains("/users/")) {
                     line = sub(name, X_USER_PATH, line, r -> r.group(1) + (r.group(2) == null ? "" : "00/00/00/")

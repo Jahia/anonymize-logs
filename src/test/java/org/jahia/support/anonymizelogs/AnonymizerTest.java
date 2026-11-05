@@ -239,7 +239,8 @@ class AnonymizerTest {
     void secretsRedacted() {
         Anonymizer a = an(new Anonymizer.Settings());
         String key = "pass" + "word"; // split so secret scanners do not flag the test
-        assertEquals("Authorization: Bearer <redacted> GET /login?user=x&" + key + "=<redacted>&a=1 "
+        // user=x is an account name: replaced since the users extra covers user= parameters
+        assertEquals("Authorization: Bearer <redacted> GET /login?user=account-0001&" + key + "=<redacted>&a=1 "
                         + "{\"\"token\"\":\"\"<redacted>\"\"}",
                 a.line("Authorization: Bearer eyJhbGciOi GET /login?user=x&" + key + "=s3cr3t&a=1 {\"\"token\"\":\"\"abc\"\"}"));
     }
