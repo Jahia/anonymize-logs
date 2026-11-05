@@ -245,6 +245,24 @@ class AuditRegressionTest {
         assertGone(a.line("user=[providers] Session user: providers x"), "providers");
     }
 
+    /** Jackrabbit audit log: "[id] 123 jdoe@default:/sites/..." or "jdoe@live:/...". */
+    @Test
+    void jcrAuditUserAtWorkspace() {
+        Anonymizer a = an();
+        String out = a.line("INFO [org.apache.jackrabbit.core.audit] [abc] 42 jdoe@default:/sites/x/files "
+                + "root@live:/sites/x jdoe@live:/jcr:system");
+        assertGone(out, "jdoe");
+        assertTrue(out.contains("account-0001@default:/sites/x/files root@live:/sites/x account-0001@live:/jcr:system"), out);
+        assertGone(a.line("[x] 1 jdoe@default:null (3) msmith@null:/system/versionStorage/0a"), "jdoe", "msmith");
+    }
+
+    @Test
+    void forUserInErrorMessages() {
+        Anonymizer a = an();
+        assertGone(a.line("Login failed for user jdoe: [LDAP: error code 49]"), "jdoe");
+        assertGone(a.line("password verification failed for user msmith"), "msmith");
+    }
+
     @Test
     void accentedUserPath() {
         assertGone(an().line("/users/jean-françois/files"), "çois");

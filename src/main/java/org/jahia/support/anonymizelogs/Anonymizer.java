@@ -147,7 +147,8 @@ public final class Anonymizer {
         x.put("cookies", "Cookie header values -> cookie-NNNN (session cookies -> session-NNNN)");
         x.put("sessions", "Session ID: / sessionid= values -> session-NNNN");
         x.put("jsessionid", ";jsessionid= / JSESSIONID= values -> session-NNNN");
-        x.put("users", "user=[..], username=, login=, Session user:, Remote user:, /users/... paths -> account-NNNN");
+        x.put("users", "user=[..], username=, login=, Session user:, Remote user:, user@default: (JCR audit), for user X, "
+                + "/users/... paths -> account-NNNN");
         x.put("emails", "every e-mail, not only the listed domains -> user-NNNN@example.invalid");
         x.put("uuids", "UUIDs (JCR identifiers, jExperience profile ids) -> stable placeholder UUID");
         EXTRA = java.util.Collections.unmodifiableMap(x);
@@ -199,6 +200,11 @@ public final class Anonymizer {
             "(?i)((?<![\\w-])(?:j_)?(?:user|username|login)=\\[?)([^\\]\\s&\"',;\\\\})]+)", FLAGS);
     /** org.jahia.services.usermanager.JahiaUserImpl@e7b199f8: a Java object reference, not an account name. */
     static final Pattern JAVA_OBJECT_REF = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)+@[0-9a-f]{1,16}", ASCII);
+    /** Jackrabbit audit log: "jdoe@default:/sites/...", "jdoe@default:null", "jdoe@null:/system/..." (user @ workspace :). */
+    static final Pattern X_JCR_AUDIT_USER = Pattern.compile("(?<![\\p{L}\\p{N}._%+-])([\\p{L}\\p{N}._%+-]+)(@(?:default|live|null):)",
+            FLAGS);
+    /** Error messages: "Login failed for user jdoe:", "password verification failed for user jdoe". */
+    static final Pattern X_FOR_USER = Pattern.compile("(?i)(\\bfor user\\s+)([^\\s:,;'\"\\])}]+)", FLAGS);
     static final Pattern X_USER_FIELD = Pattern.compile("(?i)((?:session|remote) user:\\s*)" + FIELD_VALUE, FLAGS);
     /** Jahia user nodes: /users/ab/cd/ef/jdoe (hashed) or /users/jdoe, also under /sites/x/users/. Any letter. */
     /* External users (LDAP...) live under /users/providers/<provider>/ab/cd/ef/<user>: the provider part is kept. */
@@ -697,6 +703,12 @@ public final class Anonymizer {
             case "users":
                 if (lower.contains(" user:")) {
                     line = sub(name, X_USER_FIELD, line, r -> r.group(1) + account(r.group(2)));
+                }
+                if (lower.contains("for user ")) {
+                    line = sub(name, X_FOR_USER, line, r -> r.group(1) + account(r.group(2)));
+                }
+                if (lower.contains("@default:") || lower.contains("@live:") || lower.contains("@null:")) {
+                    line = sub(name, X_JCR_AUDIT_USER, line, r -> account(r.group(1)) + r.group(2));
                 }
                 if (lower.contains("user=") || lower.contains("username=") || lower.contains("login=")) {
                     line = sub(name, X_USER_PARAM, line, r -> r.group(1) + account(r.group(2)));
