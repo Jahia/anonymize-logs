@@ -233,6 +233,15 @@ class AuditRegressionTest {
         assertEquals("map {user=account-0001} (login=account-0002)", an().line("map {user=jdoe} (login=jdoe2)"));
     }
 
+    /** External users (LDAP): /users/providers/<provider>/ab/cd/ef/<user>; "providers" is not the account. */
+    @Test
+    void externalProviderUserPath() {
+        Anonymizer a = an();
+        String out = a.line("/users/providers/ldap.acme/cj/fe/hg/jdoe/j:profile /users/providers/ldap.acme/aj/ge/gh/msmith.me.html");
+        assertGone(out, "jdoe", "msmith");
+        assertTrue(out.startsWith("/users/providers/ldap.acme/00/00/00/account-0001/j:profile"), out);
+    }
+
     @Test
     void accentedUserPath() {
         assertGone(an().line("/users/jean-françois/files"), "çois");

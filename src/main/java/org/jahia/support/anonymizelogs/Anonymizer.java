@@ -201,8 +201,10 @@ public final class Anonymizer {
     static final Pattern JAVA_OBJECT_REF = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)+@[0-9a-f]{1,16}", ASCII);
     static final Pattern X_USER_FIELD = Pattern.compile("(?i)((?:session|remote) user:\\s*)" + FIELD_VALUE, FLAGS);
     /** Jahia user nodes: /users/ab/cd/ef/jdoe (hashed) or /users/jdoe, also under /sites/x/users/. Any letter. */
-    static final Pattern X_USER_PATH = Pattern.compile("(/users/)((?:[A-Za-z0-9]{2}/){3})?([\\p{L}\\p{N}._@%+-]+)", FLAGS);
-    static final Set<String> BUILTIN_USERS = Set.of("guest", "root", "null", "system", "anonymous");
+    /* External users (LDAP...) live under /users/providers/<provider>/ab/cd/ef/<user>: the provider part is kept. */
+    static final Pattern X_USER_PATH = Pattern.compile(
+            "(/users/(?:providers/[^/\\s\"']+/)?)((?:[A-Za-z0-9]{2}/){3})?([\\p{L}\\p{N}._@%+-]+)", FLAGS);
+    static final Set<String> BUILTIN_USERS = Set.of("guest", "root", "null", "system", "anonymous", "providers");
     /* '%' is in the lookbehind as well as in the local part, or each '%' of a URL-encoded blob starts a new scan. */
     static final Pattern X_ANY_MAIL = Pattern.compile("(?<![\\w.+%-])([\\w.+%-]+" + AT + "[\\w-]+(?:\\.[\\w-]+){1,32})", FLAGS);
     static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F-])" + UUID_RE + "(?![0-9a-fA-F-])", ASCII);
