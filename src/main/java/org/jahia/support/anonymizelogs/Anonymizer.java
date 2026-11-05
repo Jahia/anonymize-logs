@@ -78,8 +78,12 @@ public final class Anonymizer {
      */
     static final Pattern VERSION_LEFT = Pattern.compile("(?:\\bversion|\\brelease|\\bv|\\bjahia|\\bbuild)\\s*[:=]?\\s*$", ICASE);
     /** "-SNAPSHOT", "_beta", or a Jahia patch script name: patches/groovy/8.1.1.2-01-update....groovy. */
-    /** User-Agent product tokens: Chrome/99.0.100.51 is a browser version, not an address. */
-    static final Pattern UA_PRODUCT = Pattern.compile("(?:Chrome|Chromium|HeadlessChrome|CriOS|Safari|Firefox|FxiOS|Edg|Edge|EdgA|EdgiOS"
+    /**
+     * User-Agent product tokens: Chrome/99.0.100.51 is a browser version, not an address. The token must start
+     * a User-Agent word (after a space, a parenthesis, ';', ',', '|', '{' or a quote): "/api/Mobile/10.1.2.3" or
+     * "MyVersion/10.1.2.3" are paths and names, their address is replaced.
+     */
+    static final Pattern UA_PRODUCT = Pattern.compile("(?:^|[\\s();,|{\"])(?:Chrome|Chromium|HeadlessChrome|CriOS|Safari|Firefox|FxiOS|Edg|Edge|EdgA|EdgiOS"
             + "|OPR|Opera|Version|AppleWebKit|Gecko|Mobile|SamsungBrowser|YaBrowser|Trident|MSIE|Electron)/$", ASCII);
     static final Pattern VERSION_RIGHT = Pattern.compile("[-_][A-Za-z]|-\\d{2}-", FLAGS);
     static final Pattern VERSION_SHAPE = Pattern.compile("(?:7|8|9)\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}", FLAGS);
@@ -1265,8 +1269,11 @@ public final class Anonymizer {
                 st.lineSamples.add(raw);
                 return raw;
             }
-            if (UA_PRODUCT.matcher(scanned.substring(Math.max(0, m.start(1) - 16), m.start(1))).find()) {
+            int from = m.start(1) - 24;
+            if (from > 0 && UA_PRODUCT.matcher(scanned.substring(from, m.start(1))).find()
+                    || from <= 0 && UA_PRODUCT.matcher(scanned.substring(0, m.start(1))).find()) {
                 st.versionLike++;
+                st.versionSamples.add(raw);
                 return raw;
             }
             if (looksLikeVersion(scanned, raw, m.start(1), m.end(1))) {

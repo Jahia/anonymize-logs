@@ -46,6 +46,11 @@ class UrlRulesTest {
         assertEquals(l, an().line(l));
         // a real address after an ordinary path segment is still replaced
         assertEquals("GET /api/clients/192.0.2.1", an().line("GET /api/clients/10.1.2.3"));
+        // a product name inside a path or a word is not a User-Agent token
+        assertEquals("GET /api/Mobile/192.0.2.1 MyVersion/192.0.2.2 x-Chrome/192.0.2.3",
+                an().line("GET /api/Mobile/10.1.2.3 MyVersion/10.4.5.6 x-Chrome/10.7.8.9"));
+        String ua = "(KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1|{Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36";
+        assertEquals(ua, an().line(ua));
     }
 
     /** --paths also covers request paths of error dumps and HTTP request lines (vanity URLs). */
