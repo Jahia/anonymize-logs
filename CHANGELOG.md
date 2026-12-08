@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--paths` also covers the path of full URLs (referers, redirects) whose host is not a public one.
 - Option `--all-params` (off by default) and profile section `[params]` (names with `*` wildcards, e.g. `acme_*`): query parameter values become `value-NNNN`, names kept, a `#` in the value included (`2026#7CBRAND`, '#' used instead of '%'). Values already replaced by another rule (accounts, sessions, secrets) keep their placeholder.
 - Extra `urlhosts` also covers host headers of request dumps, where the host has no scheme: `host:`, `x-host:`, `x-forwarded-host:`, `x-forwarded-server:`, `x-original-host:`, `cookieDomain=`.
+- Example profile `examples/acme.conf` (invented values), the output of `--sample-config`, kept in step by the build.
 
 ### Changed
 

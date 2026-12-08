@@ -78,7 +78,7 @@ A profile lists what is specific to one customer: domains, brand names, environm
 
 **Create one for every customer you work with**, in particular for the customers who refused AI: five minutes, and every engineer who shares their logs afterwards is covered.
 
-Start from the sample, then replace every value:
+Start from the sample ([examples/acme.conf](examples/acme.conf), invented values), then replace every value:
 
 ```bash
 anonymize-logs --sample-config > profiles/acme.conf
@@ -223,6 +223,7 @@ In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh th
 | `src/main/resources/jahia-versions.txt` | Jahia versions never taken for addresses: released ones and the numbered milestones of `Jahia/jahia-private` |
 | `src/test/java/...` | `AnonymizerTest` (rules), `AuditRegressionTest` (one test per leak found), `MainTest` (end to end), `ConfigTest` (profiles), `FormatsDocTest` (docs) |
 | `docs/` | `FORMATS.md` and the script and examples that generate it |
+| `examples/acme.conf` | example profile, the output of `--sample-config`, checked by the build |
 | `profiles/` | clone of `Jahia/anonymize-logs-profiles` (shared customer profiles), ignored by git |
 | `anonymize-logs.sh` | launcher |
 

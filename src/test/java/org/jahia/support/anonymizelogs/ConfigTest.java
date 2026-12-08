@@ -86,6 +86,14 @@ class ConfigTest {
     }
 
     @Test
+    void exampleProfileIsTheSample() throws IOException {
+        // examples/acme.conf is the output of --sample-config: regenerate it when the sample changes.
+        Path example = Path.of(System.getProperty("basedir", "."), "examples", "acme.conf");
+        assertEquals(Config.SAMPLE, Files.readString(example));
+        Config.read(example);
+    }
+
+    @Test
     void repositoryProfilesAreValid() throws IOException {
         // Every shared profile must parse and build an anonymizer (no short term, no unknown extra).
         // The profiles live in their own repository, cloned into profiles/: skipped (and reported so) without the clone.
