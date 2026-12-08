@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Option `--all-params` (off by default) and profile section `[params]` (names with `*` wildcards, e.g. `acme_*`): query parameter values become `value-NNNN`, names kept, a `#` in the value included (`2026#7CBRAND`, '#' used instead of '%'). Values already replaced by another rule (accounts, sessions, secrets) keep their placeholder.
 - Extra `urlhosts` also covers host headers of request dumps, where the host has no scheme: `host:`, `x-host:`, `x-forwarded-host:`, `x-forwarded-server:`, `x-original-host:`, `cookieDomain=`.
 
+### Changed
+
+- Shared profiles moved to the private repository `Jahia/anonymize-logs-profiles`, cloned into `profiles/` (ignored by git). The build still checks the profiles of that clone, and skips the check without it.
+
 ## [1.0.0] - 2026-11-05
 
 First release: anonymise Jahia logs and Datadog exports before they leave the customer's environment. Fixes made during development are in the git history, not here.

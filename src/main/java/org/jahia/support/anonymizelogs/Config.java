@@ -49,7 +49,7 @@ final class Config {
     }
 
     /** Profile folder: $ANONYMIZE_LOGS_HOME or ~/.config/anonymize-logs. */
-    /** System property set by anonymize-logs.sh to the repository's profiles/ folder. */
+    /** System property set by anonymize-logs.sh to the profiles/ folder next to it. */
     static final String BUNDLED_PROPERTY = "anonymize.logs.profiles";
 
     /** Personal profile folder: $ANONYMIZE_LOGS_HOME or ~/.config/anonymize-logs. Wins over the shared one. */
@@ -62,7 +62,7 @@ final class Config {
     }
 
     /**
-     * Shared profile folder, profiles/ in the repository: given by the launcher, else found
+     * Shared profile folder, profiles/ (clone of the profiles repository): given by the launcher, else found
      * next to the jar or one level up (target/anonymize-logs.jar). Null when absent.
      */
     static Path bundledDir() {
@@ -130,7 +130,7 @@ final class Config {
 
     /**
      * First found wins: explicit file, named profile (personal folder, then the
-     * repository's profiles/), ./anonymize-logs.conf, then a "default" profile.
+     * shared profiles/), ./anonymize-logs.conf, then a "default" profile.
      * Returns null when none applies.
      */
     static Path find(String explicit, String profile) {
@@ -230,7 +230,7 @@ final class Config {
 
     static final String SAMPLE = String.join("\n",
             "# anonymize-logs configuration, one value per line, # starts a comment.",
-            "# Save as profiles/<profile>.conf in the repository (shared, commit it) and use -p <profile>.",
+            "# Save as profiles/<profile>.conf (shared: commit it in the profiles repository) and use -p <profile>.",
             "# A personal copy in ~/.config/anonymize-logs/ hides the shared one: only for trying a change.",
             "# REPLACE every value below: they are examples, not defaults.",
             "",

@@ -33,7 +33,7 @@ if ! command -v "$java" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Shared profiles: profiles/ of this repository.
+# Shared profiles: profiles/ next to this script, a clone of the private anonymize-logs-profiles repository.
 # JAVA_OPTS for a very large input, e.g. JAVA_OPTS=-Xmx4g (the placeholder maps grow with distinct values).
 # shellcheck disable=SC2086
 exec "$java" $JAVA_OPTS -Danonymize.logs.profiles="$dir/profiles" -jar "$jar" "$@"

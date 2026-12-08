@@ -49,7 +49,7 @@ public final class Main {
             "  Domains, terms and extras live in a file, so the command stays one argument.",
             "  A profile is a named file, NAME.conf, looked up in two folders:",
             "    personal  ~/.config/anonymize-logs/        ($ANONYMIZE_LOGS_HOME), wins",
-            "    shared    profiles/ of the repository, kept up to date by the team",
+            "    shared    profiles/ next to the tool (clone of anonymize-logs-profiles), kept up to date by the team",
             "  First found wins:",
             "    1. --config FILE                  any file",
             "    2. --profile NAME (-p NAME)       NAME.conf, personal then shared",

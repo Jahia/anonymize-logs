@@ -4,9 +4,9 @@ Anonymise Jahia logs and Datadog exports before they leave the customer's enviro
 
 Every distinct value is replaced by a **stable placeholder**: the same IP address, user or session always becomes the same placeholder, in one file and across all the files of a run. Counts, "distinct users" analysis and correlation between lines still work on the anonymised output.
 
-> **Internal tool of the Jahia Support team, private repository.** `profiles/` names customers: never publish the repository as is.
+> **Internal tool of the Jahia Support team.** Customer profiles are not in this repository: they live in the private repository `Jahia/anonymize-logs-profiles`, cloned into `profiles/` (ignored by git here). Never commit a profile to this repository.
 >
-> **Anonymised does not mean authorised.** When a customer refused AI, or a ticket says "AI not authorized", their logs do not go to an AI tool, anonymised or not, unless the customer explicitly agreed. Anonymisation reduces what leaks; it does not change what the customer decided. The same applies to the customers of the support-desk restriction policy. An AI assistant working in this repository can read `profiles/`, so the profiles themselves carry customer names to it.
+> **Anonymised does not mean authorised.** When a customer refused AI, or a ticket says "AI not authorized", their logs do not go to an AI tool, anonymised or not, unless the customer explicitly agreed. Anonymisation reduces what leaks; it does not change what the customer decided. The same applies to the customers of the support-desk restriction policy. An AI assistant working in this folder can read the `profiles/` clone, so the profiles themselves carry customer names to it.
 
 **Contents**
 [Use it](#use-it) · [Before you share](#before-you-share) · [Profiles](#profiles) · [What is replaced](#what-is-replaced) · [Inputs](#inputs) · [Command reference](#command-reference) · [For maintainers](#for-maintainers) · [Recognised formats](docs/FORMATS.md)
@@ -19,6 +19,7 @@ Requirements: a JDK 11+ (the one you use for Jahia is fine) and Maven. No runtim
 
 ```bash
 git clone https://github.com/Jahia/anonymize-logs.git && cd anonymize-logs
+git clone https://github.com/Jahia/anonymize-logs-profiles.git profiles
 mvn package
 mkdir -p ~/.local/bin && ln -sf "$PWD/anonymize-logs.sh" ~/.local/bin/anonymize-logs
 anonymize-logs --list-profiles
@@ -26,7 +27,7 @@ anonymize-logs --list-profiles
 
 `~/.local/bin` must be on your `PATH`; if `anonymize-logs` is not found, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` and open a new terminal.
 
-`git pull && mvn package` brings new rules and profiles. The launcher finds the jar in `target/`, uses `$JAVA_HOME/bin/java` when set, and passes `$JAVA_OPTS` to the JVM.
+`git pull && mvn package` brings new rules, `git -C profiles pull` new profiles. The launcher finds the jar in `target/`, uses `$JAVA_HOME/bin/java` when set, and passes `$JAVA_OPTS` to the JVM.
 
 ### Anonymise
 
@@ -72,7 +73,7 @@ A profile lists what is specific to one customer: domains, brand names, environm
 
 | Folder | What |
 |---|---|
-| [`profiles/`](profiles/) of this repository | **shared** profiles, maintained by the team: improve and commit them, see [profiles/README.md](profiles/README.md) |
+| `profiles/`, clone of the private repository `Jahia/anonymize-logs-profiles` | **shared** profiles, maintained by the team: improve and commit them there, see its README |
 | `~/.config/anonymize-logs/` (or `$ANONYMIZE_LOGS_HOME`) | **personal** profiles, to try a change. A personal file hides the shared one of the same name (the report warns) |
 
 **Create one for every customer you work with**, in particular for the customers who refused AI: five minutes, and every engineer who shares their logs afterwards is covered.
@@ -204,7 +205,7 @@ anonymize-logs [-p NAME | -c FILE] [options] FILE|DIR...
 1. Reproduce it as a failing test in `AuditRegressionTest` (invented values).
 2. Fix the rule in `Anonymizer`; `mvn package` must stay green.
 3. If it is a new format, add an example to `docs/formats-examples.tsv` and run `python3 docs/gen-formats.py`. `FormatsDocTest` fails when `docs/FORMATS.md` no longer matches the engine.
-4. If the leak was a missing term, fix the profile in `profiles/` instead. `mvn package` checks every profile.
+4. If the leak was a missing term, fix the profile in `profiles/` instead and commit it in the profiles repository. `mvn package` checks every profile of the `profiles/` clone (skipped when there is none).
 5. Add the feature to `CHANGELOG.md` under `Unreleased`.
 
 In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh they become arguments of the command (`ln … # comment` fails). Put the explanation in a sentence above the block.
@@ -222,7 +223,7 @@ In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh th
 | `src/main/resources/jahia-versions.txt` | Jahia versions never taken for addresses: released ones and the numbered milestones of `Jahia/jahia-private` |
 | `src/test/java/...` | `AnonymizerTest` (rules), `AuditRegressionTest` (one test per leak found), `MainTest` (end to end), `ConfigTest` (profiles), `FormatsDocTest` (docs) |
 | `docs/` | `FORMATS.md` and the script and examples that generate it |
-| `profiles/` | shared customer profiles, private |
+| `profiles/` | clone of `Jahia/anonymize-logs-profiles` (shared customer profiles), ignored by git |
 | `anonymize-logs.sh` | launcher |
 
 ### Quality gate

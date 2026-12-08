@@ -5,8 +5,8 @@ target/
 *.gz
 *.anonymized.*
 *.conf
-# ...except the shared profiles
-!profiles/*.conf
+# shared profiles: separate private repository, cloned into profiles/ (see README)
+/profiles/
 .DS_Store
 .idea/
 *.iml
