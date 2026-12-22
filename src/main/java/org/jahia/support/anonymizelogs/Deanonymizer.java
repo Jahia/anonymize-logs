@@ -72,40 +72,20 @@ final class Deanonymizer {
     }
 
     static Deanonymizer parse(String text, String name) {
+        List<List<String>> rows = Rows.of(Config.stripBom(text), name);
+        int header = 0;
+        while (header < rows.size() && rows.get(header).get(0).startsWith("#")) {
+            header++;
+        }
+        if (header == rows.size() || !String.join(",", rows.get(header)).equals(COLUMNS)) {
+            throw new Config.UsageException(name + " is not a mapping of " + Main.PROG + " (no '" + COLUMNS + "' line)");
+        }
         Deanonymizer d = new Deanonymizer();
         Set<String> nested = new LinkedHashSet<>();
-        boolean header = false;
-        for (List<String> row : rows(Config.stripBom(text), name)) {
-            if (!header) {
-                if (String.join(",", row).equals(COLUMNS)) {
-                    header = true;
-                } else if (!row.get(0).startsWith("#")) {
-                    break;
-                }
-                continue;
+        for (List<String> row : rows.subList(header + 1, rows.size())) {
+            if (row.size() > 1 || !row.get(0).isEmpty()) {
+                d.add(row, nested, name);
             }
-            if (row.size() == 1 && row.get(0).isEmpty()) {
-                continue;
-            }
-            if (row.size() != 3) {
-                throw new Config.UsageException(name + ": damaged mapping, expected " + COLUMNS + " on every line");
-            }
-            String placeholder = row.get(2);
-            String previous = d.originals.put(placeholder, row.get(1));
-            if (previous != null && !previous.equals(row.get(1))) {
-                throw new Config.UsageException(name + ": " + placeholder
-                        + " has two different originals, use the mapping of one run");
-            }
-            Matcher run = RUN_ID.matcher(placeholder);
-            if (run.find()) {
-                d.runs.add(run.group(1));
-            }
-            if (NESTED.contains(row.get(0))) {
-                nested.add(placeholder);
-            }
-        }
-        if (!header) {
-            throw new Config.UsageException(name + " is not a mapping of " + Main.PROG + " (no '" + COLUMNS + "' line)");
         }
         if (d.originals.isEmpty()) {
             throw new Config.UsageException(name + ": the mapping is empty");
@@ -117,6 +97,25 @@ final class Deanonymizer {
         }
         d.originals.putAll(expanded);
         return d;
+    }
+
+    private void add(List<String> row, Set<String> nested, String name) {
+        if (row.size() != 3) {
+            throw new Config.UsageException(name + ": damaged mapping, expected " + COLUMNS + " on every line");
+        }
+        String placeholder = row.get(2);
+        String previous = originals.put(placeholder, row.get(1));
+        if (previous != null && !previous.equals(row.get(1))) {
+            throw new Config.UsageException(name + ": " + placeholder
+                    + " has two different originals, use the mapping of one run");
+        }
+        Matcher run = RUN_ID.matcher(placeholder);
+        if (run.find()) {
+            runs.add(run.group(1));
+        }
+        if (NESTED.contains(row.get(0))) {
+            nested.add(placeholder);
+        }
     }
 
     /** The original of a placeholder, with the placeholders it holds resolved; a loop is left as is. */
@@ -138,44 +137,70 @@ final class Deanonymizer {
     }
 
     /** Reads what {@link Main#csv} writes: only LF ends a row, an original may hold any other character. */
-    private static List<List<String>> rows(String text, String name) {
-        List<List<String>> rows = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder field = new StringBuilder();
-        boolean quoted = false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
+    private static final class Rows {
+        private final List<List<String>> all = new ArrayList<>();
+        private final StringBuilder field = new StringBuilder();
+        private List<String> row = new ArrayList<>();
+        private boolean quoted;
+        /** The previous character closed a quoted field: another quote now means a quote inside it. */
+        private boolean closed;
+
+        static List<List<String>> of(String text, String name) {
+            Rows r = new Rows();
+            text.chars().forEach(c -> r.accept((char) c));
+            if (r.quoted) {
+                throw new Config.UsageException(name + ": damaged mapping, a quote is never closed");
+            }
+            if (r.field.length() > 0 || !r.row.isEmpty()) {
+                r.endRow();
+            }
+            return r.all;
+        }
+
+        private void accept(char c) {
+            if (c == '"') {
+                quote();
+                return;
+            }
+            closed = false;
             if (quoted) {
-                if (c != '"') {
-                    field.append(c);
-                } else if (i + 1 < text.length() && text.charAt(i + 1) == '"') {
-                    field.append('"');
-                    i++;
-                } else {
-                    quoted = false;
-                }
-            } else if (c == '"' && field.length() == 0) {
-                quoted = true;
+                field.append(c);
             } else if (c == ',') {
-                row.add(field.toString());
-                field.setLength(0);
+                endField();
             } else if (c == '\n') {
-                row.add(field.toString());
-                rows.add(row);
-                row = new ArrayList<>();
-                field.setLength(0);
-            } else if (c != '\r' || i + 1 >= text.length() || text.charAt(i + 1) != '\n') {
+                endRow();
+            } else {
                 field.append(c);
             }
         }
-        if (quoted) {
-            throw new Config.UsageException(name + ": damaged mapping, a quote is never closed");
+
+        private void quote() {
+            if (quoted) {
+                quoted = false;
+                closed = true;
+                return;
+            }
+            quoted = closed || field.length() == 0;
+            if (closed || !quoted) {
+                field.append('"');
+            }
+            closed = false;
         }
-        if (field.length() > 0 || !row.isEmpty()) {
+
+        private void endField() {
             row.add(field.toString());
-            rows.add(row);
+            field.setLength(0);
         }
-        return rows;
+
+        private void endRow() {
+            int last = field.length() - 1;
+            if (last >= 0 && field.charAt(last) == '\r') {
+                field.setLength(last); // re-saved with CRLF
+            }
+            endField();
+            all.add(row);
+            row = new ArrayList<>();
+        }
     }
 
     // ------------------------------------------------------------------ replacement
@@ -227,22 +252,28 @@ final class Deanonymizer {
             String found = m.group().toLowerCase(Locale.ROOT); // "Account-0001" at the start of a sentence
             String key = key(found);
             if (key == null) {
-                Matcher run = RUN_ID.matcher(found);
-                if (run.find() && !runs.contains(run.group(1))) {
-                    throw new Config.UsageException("wrong mapping: " + m.group() + " comes from run " + run.group(1)
-                            + ", the mapping is from " + (runs.isEmpty() ? "another run" : "run " + String.join(", ", runs))
-                            + "; its values would be those of other logs");
-                }
-                // Any other address may be a real one or a version: only names are surely placeholders.
-                if (found.startsWith("<") || Character.isLetter(found.charAt(0)) && !isAwsForm(found)) {
-                    unknown.add(found);
-                }
+                notInMapping(found);
                 return Matcher.quoteReplacement(m.group());
             }
             replaced++;
             used.add(key);
             return Matcher.quoteReplacement(render(found, key, originals.get(key)));
         });
+    }
+
+    /** Refuses a placeholder of another run; remembers any other one for the report. */
+    private void notInMapping(String found) {
+        Matcher run = RUN_ID.matcher(found);
+        if (run.find() && !runs.contains(run.group(1))) {
+            throw new Config.UsageException("wrong mapping: " + found + " comes from run " + run.group(1)
+                    + ", the mapping is from " + (runs.isEmpty() ? "another run" : "run " + String.join(", ", runs))
+                    + "; its values would be those of other logs");
+        }
+        // Any other address may be a real one or a version: only names are surely placeholders.
+        boolean name = Character.isLetter(found.charAt(0)) && !isAwsForm(found);
+        if (name || found.startsWith("<")) {
+            unknown.add(found);
+        }
     }
 
     // ------------------------------------------------------------------ command line
@@ -265,51 +296,13 @@ final class Deanonymizer {
         if (a.files.isEmpty()) {
             throw new Config.UsageException("give the file to unanonymize (see --help)");
         }
-        boolean multi = a.files.size() > 1;
-        if (multi && a.files.contains("-")) {
-            throw new Config.UsageException("stdin (-) cannot be mixed with other inputs");
-        }
         Path map = Paths.get(a.mapOut);
-        Path dir = Paths.get(multi && a.out != null ? a.out : ".");
-        if (multi && Files.exists(dir) && !Files.isDirectory(dir)) {
-            throw new Config.UsageException("with several inputs, -o names a directory (one output per input): " + a.out);
-        }
-
-        Set<Path> sources = new HashSet<>();
-        sources.add(absolute(map));
-        for (String f : a.files) {
-            if (!"-".equals(f)) {
-                if (!Files.isRegularFile(Paths.get(f))) {
-                    throw new Config.UsageException("no such file: " + f);
-                }
-                sources.add(absolute(Paths.get(f)));
-            }
-        }
-        List<String> outputs = new ArrayList<>();
-        Set<Path> targets = new HashSet<>();
-        for (String f : a.files) {
-            String out;
-            if (multi) {
-                out = dir.resolve(defaultOutput(f)).toString();
-            } else if (a.out != null) {
-                out = a.out;
-            } else {
-                out = "-".equals(f) ? "-" : defaultOutput(f);
-            }
-            if (!"-".equals(out)) {
-                if (sources.contains(absolute(Paths.get(out)))) {
-                    throw new Config.UsageException("refusing to overwrite the input or mapping file " + out);
-                }
-                if (!targets.add(absolute(Paths.get(out)))) {
-                    throw new Config.UsageException("two inputs would both be written to " + out);
-                }
-            }
-            outputs.add(out);
-        }
+        List<String> outputs = a.files.size() > 1 ? outputPerInput(a) : List.of(singleOutput(a));
+        checkFiles(a.files, map, outputs);
 
         Deanonymizer d = read(map);
-        if (multi) {
-            Files.createDirectories(dir);
+        if (a.files.size() > 1 && a.out != null) {
+            Files.createDirectories(Paths.get(a.out));
         }
         for (int i = 0; i < outputs.size(); i++) {
             d.write(a.files.get(i), outputs.get(i), stdout);
@@ -318,6 +311,48 @@ final class Deanonymizer {
             d.report(a.mapOut, outputs, stderr);
         }
         return 0;
+    }
+
+    private static List<String> outputPerInput(Main.Args a) {
+        if (a.files.contains("-")) {
+            throw new Config.UsageException("stdin (-) cannot be mixed with other inputs");
+        }
+        Path dir = Paths.get(a.out != null ? a.out : ".");
+        if (Files.exists(dir) && !Files.isDirectory(dir)) {
+            throw new Config.UsageException("with several inputs, -o names a directory (one output per input): " + a.out);
+        }
+        List<String> outputs = new ArrayList<>();
+        for (String f : a.files) {
+            outputs.add(dir.resolve(defaultOutput(f)).toString());
+        }
+        return outputs;
+    }
+
+    private static String singleOutput(Main.Args a) {
+        if (a.out != null) {
+            return a.out;
+        }
+        String input = a.files.get(0);
+        return "-".equals(input) ? "-" : defaultOutput(input);
+    }
+
+    /** Inputs exist, and no output replaces an input, the mapping or another output. */
+    private static void checkFiles(List<String> inputs, Path map, List<String> outputs) {
+        Set<Path> taken = new HashSet<>();
+        taken.add(absolute(map));
+        for (String f : inputs) {
+            Path input = Paths.get(f);
+            if (!"-".equals(f) && !Files.isRegularFile(input)) {
+                throw new Config.UsageException("no such file: " + f);
+            }
+            taken.add(absolute(input));
+        }
+        for (String out : outputs) {
+            if (!"-".equals(out) && !taken.add(absolute(Paths.get(out)))) {
+                throw new Config.UsageException("refusing to write " + out
+                        + ": it is an input, the mapping, or the output of another input");
+            }
+        }
     }
 
     private static Path absolute(Path p) {

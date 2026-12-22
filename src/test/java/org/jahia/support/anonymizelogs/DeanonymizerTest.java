@@ -2,6 +2,7 @@ package org.jahia.support.anonymizelogs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -51,7 +52,7 @@ class DeanonymizerTest {
         System.arraycopy(new String[] {"--no-config", "-q", "-o", anon.toString(), "-m", map.toString(), in.toString()},
                 0, args, options.length, 7);
         assertEquals(0, run(args));
-        assertFalse(Files.readString(anon).equals(text), "nothing was anonymised");
+        assertNotEquals(text, Files.readString(anon), "nothing was anonymised");
         assertEquals(0, run("-u", "-q", "-m", map.toString(), "-o", back.toString(), anon.toString()));
         assertEquals(text, Files.readString(back));
     }
@@ -166,7 +167,7 @@ class DeanonymizerTest {
         assertTrue(id.matches(RunId.REGEX), id);
         assertEquals(id, id(s, true, "x"));
         s.terms.add(id); // the id never holds a term; other options, other id
-        assertFalse(id(s, true, "x").equals(id));
+        assertNotEquals(id, id(s, true, "x"));
         Set<String> random = new java.util.HashSet<>();
         for (int i = 0; i < 20; i++) {
             random.add(id(s, false, "x"));

@@ -247,9 +247,9 @@ In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh th
 
 ### Quality gate
 
-SonarQube project `Jahia_anonymize-logs_7c07532d-a356-41df-b2f7-6d18e995afff` on sonarqube.jahia.com (key and URL in `pom.xml`). The token comes from your Keychain, never from the command line:
+SonarQube project `Jahia_anonymize-logs_7c07532d-a356-41df-b2f7-6d18e995afff` on sonarqube.jahia.com (key and URL in `pom.xml`). The token comes from your Keychain, never from the command line. Create a *User Token* in My Account > Security. For a pull request, add `-Dsonar.pullrequest.key=N -Dsonar.pullrequest.branch=BRANCH -Dsonar.pullrequest.base=main`, otherwise the analysis replaces the one of `main`.
 
 ```bash
 security add-generic-password -a "$USER" -s sonarqube.jahia.com -w
-SONAR_TOKEN="$(security find-generic-password -a "$USER" -s sonarqube.jahia.com -w)" mvn clean verify sonar:sonar
+SONAR_TOKEN="$(security find-generic-password -a "$USER" -s sonarqube.jahia.com -w)" mvn clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
 ```
