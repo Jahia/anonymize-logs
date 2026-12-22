@@ -73,10 +73,10 @@ The tool only replaces what it recognises ([docs/FORMATS.md](docs/FORMATS.md)). 
 1. **Read the `CHECK:` lines.** `no term listed` means you forgot `-p`.
 2. **Grep for the customer** with the words you know, and the ones you did not think of (product names, environment names, people's names):
    ```bash
-   grep -ciE "acme|acmecorp|production-acme" *.anonymized.*
+   grep -ciE "acme|acmecorp|production-acme" --exclude="*.map.*" *.anonymized.*
    ```
-   `0` is the expected result. Otherwise add the term to the profile, run again, commit the profile.
-3. **Look at a sample.** People's names in free text, form contents copied into a log, third-party URLs: not detected.
+   `0` is the expected result for each file. The mapping is left out: it holds the real values. Otherwise add the term to the profile, run again, commit the profile.
+3. **Look at a sample.** People's names in free text and form contents copied into a log are not detected. Page names in URLs stay too, unless you use `--paths`.
 4. **Keep the mapping on your machine.** Never attach it, never commit it.
 
 ## Profiles
