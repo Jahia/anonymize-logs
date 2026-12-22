@@ -320,4 +320,37 @@ class AuditRegressionTest {
         s.terms.add("auth");
         assertGone(an(s).line("Authorization: Bearer TOKXYZ"), "TOKXYZ");
     }
+
+    /** A request with a very deep path or host name (scanner, attack) stopped the run with a stack overflow. */
+    @Test
+    void veryLongPathsAndHostsDoNotOverflowTheStack() {
+        int n = 100_000;
+        String path = "/ab".repeat(n);
+        Anonymizer.Settings s = new Anonymizer.Settings();
+        s.domains.add("acme.com");
+        s.paths = true;
+        for (String line : new String[] {"GET /sites/acmesite" + path + " x", "/cms/render/live/fr" + path,
+                "Rendered [/sites/acmesite" + path + "] x", "Rendered [/cms/render/live/fr" + path + "] x",
+                "user=[" + "a.".repeat(n) + "B@1f2e]"}) {
+            String out = s.anonymizer(s.discoverSites(List.of(line))).line(line);
+            assertFalse(out.contains("/ab"), out.substring(0, 80));
+        }
+        String host = "x " + "a.".repeat(n) + "acme.com y";
+        assertEquals("x host-0001.example.invalid y", s.anonymizer(List.of()).line(host));
+    }
+
+    /** The longest host name wins, whatever comes before or after it. */
+    @Test
+    void hostNamesEndAtTheLastListedDomain() {
+        Anonymizer.Settings s = new Anonymizer.Settings();
+        s.domains.addAll(List.of("acme.com", "com.foo"));
+        s.without.add("urlhosts");
+        String h = "host-0001.example.invalid";
+        for (String[] c : new String[][] {{"www.acme.com.acme.com", h}, {"acme.com.foo", h}, {"acme.comX.acme.com", h},
+                {"acme.com.evil.org", h + ".evil.org"}, {"https%3A%2F%2Facme.com%2Fx", "https%3A%2F%2F" + h + "%2Fx"},
+                {"_ldap._tcp.dc.acme.com:389", h + ":389"}, {"acme.comRemote", h + "Remote"},
+                {"xacme.com acme.community .acme.com", "xacme.com acme.community .acme.com"}}) {
+            assertEquals(c[1], s.anonymizer(List.of()).line(c[0]), c[0]);
+        }
+    }
 }
