@@ -35,7 +35,8 @@ final class Deanonymizer {
     private static final Pattern PLACEHOLDER = Pattern.compile(
             "(?i)(?:ip-)?<ip" + NUMBER + ">"
             + "|(?<![\\w-])ip(?:-\\d{1,3}){4}(?!\\d)"
-            + "|(?<![\\w:])2001:db8::[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,2}(?![0-9A-Za-z])"
+            // same guards as Anonymizer.RE_IPV6: "X-Forwarded-For:2001:db8::1", "2001:db8::1Remote address"
+            + "|(?<!\\w)(?<![0-9a-f:]:)2001:db8::[0-9a-f]{1,4}(?::[0-9a-f]{1,4}(?![0-9a-z])){0,2}(?![0-9a-f])"
             + "|(?<![\\d.])\\d{1,3}(?:\\.\\d{1,3}){3}(?!\\d|\\.\\d)"
             + "|00000000-0000-4000-8000-\\d{12}(?!\\d)"
             + "|host" + NUMBER + "\\.example\\.invalid"

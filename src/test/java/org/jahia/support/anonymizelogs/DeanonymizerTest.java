@@ -70,6 +70,39 @@ class DeanonymizerTest {
         roundTrip("client 10.1.2.3 ip-10-1-2-3 2a01:4f8::1\n", "--style", "token");
     }
 
+    /** Every documented format, whole lines; only what the README lists as lost may differ. */
+    @Test
+    void everyDocumentedFormatComesBack() throws IOException {
+        StringBuilder sb = new StringBuilder();
+        for (String l : Files.readAllLines(Path.of("docs/formats-examples.tsv"))) {
+            if (!l.isBlank() && !l.startsWith("#")) {
+                sb.append(l.split("\t", 3)[2]).append('\n');
+            }
+        }
+        Path in = file("formats.txt", sb.toString());
+        for (String style : new String[] {"doc", "token"}) {
+            Path anon = tmp.resolve(style + ".out");
+            Path map = tmp.resolve(style + ".map");
+            Path back = tmp.resolve(style + ".back");
+            run("--no-config", "-q", "--paths", "--all-params", "--style", style, "-d", "acme.com", "-t", "acmecorp",
+                    "-m", map.toString(), "-o", anon.toString(), in.toString());
+            run("-u", "-q", "-m", map.toString(), "-o", back.toString(), anon.toString());
+            java.util.List<String> before = Files.readAllLines(in);
+            java.util.List<String> after = Files.readAllLines(back);
+            assertEquals(before.size(), after.size());
+            for (int i = 0; i < before.size(); i++) {
+                if (!after.get(i).contains("<redacted>")) {
+                    assertEquals(comparable(before.get(i)), comparable(after.get(i)), style + " line " + (i + 1));
+                }
+            }
+        }
+    }
+
+    private static String comparable(String line) {
+        return line.toLowerCase(java.util.Locale.ROOT).replace("%40", "@")
+                .replaceAll("/[0-9a-z]{2}/[0-9a-z]{2}/[0-9a-z]{2}/", "/00/00/00/");
+    }
+
     @Test
     void aPlaceholderIsNotReplacedInsideALongerOne() {
         String rows = "address,10.0.0.1,192.0.2.1\naddress,fe80::a,2001:db8::1\nsession,S1,session-1000\n";
