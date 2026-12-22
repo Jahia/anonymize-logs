@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Option `-u` / `--unanonymize`: puts the real values back into an anonymised file, or any text quoting its placeholders, from the mapping given with `-m`. The output is `<name>.unanonymized.<ext>`, mode 600.
+- Named placeholders carry the id of the run: `host-k7f3-0001.example.invalid`, `account-k7f3-0001`, `<ip-k7f3-0001>`. `-u` refuses the mapping of another run; mappings written without id still work. Addresses and UUIDs carry no id. Scripts that match `host-NNNN` in the output must be adapted.
+- Without `-u`, a mapping given with `-m` that already exists is refused instead of overwritten. The default mapping name is still rewritten on a new run.
 - Extra `params` (on by default): personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) become `value-NNNN`. HTTP quality values (`accept-language: en;q=0.9`) are not touched.
 - Extra `urlhosts` (on by default): hosts in `http(s)://` URLs, also URL-encoded, become `host-NNNN` unless they belong to Jahia, its dependencies or the standards they use (`public-hosts.txt`, built from the Jahia code and its dependencies). Shared hosting domains are never kept.
 - Option `--paths`: page and file names under `/sites/<key>/` and in render URLs without it (`/cms/render/live/fr/…`, also without a language: `/cms/render/live/home/…`) and in request paths of error dumps (`URL:`, `resource:`) and HTTP request lines become `seg-NNNN` (names with spaces included, in the render log's `Rendered [...]`), keeping the structure, Jahia folders, language, numbers and file extensions. Off by default.

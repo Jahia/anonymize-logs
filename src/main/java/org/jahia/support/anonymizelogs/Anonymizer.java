@@ -368,12 +368,14 @@ public final class Anonymizer {
         private static final BigInteger V6_BASE = new BigInteger("20010db8", 16).shiftLeft(96); // RFC 3849
 
         private final boolean token;
+        private final String tokenFormat;
         final Map<String, String> map = new LinkedHashMap<>();
         private int v4Used;
         private long v6Next = 1;
 
-        Pool(boolean token) {
+        Pool(boolean token, String run) {
             this.token = token;
+            this.tokenFormat = "<ip-" + run + "%04d>";
         }
 
         synchronized String addr(String raw, int version) {
@@ -385,7 +387,7 @@ public final class Anonymizer {
             }
             String tok;
             if (token) {
-                tok = String.format("<ip-%04d>", map.size() + 1);
+                tok = String.format(tokenFormat, map.size() + 1);
             } else if (version == 4) {
                 tok = nextV4();
             } else {
@@ -416,7 +418,7 @@ public final class Anonymizer {
                 v4Used++;
                 return Ip.formatIpv4(BENCH_BASE + 1 + (i - DOC_V4));
             }
-            return String.format("<ip-%04d>", map.size() + 1);
+            return String.format(tokenFormat, map.size() + 1);
         }
     }
 
@@ -436,6 +438,8 @@ public final class Anonymizer {
         public List<String> keep = new ArrayList<>();
         public Set<String> versions = new HashSet<>(JAHIA_VERSIONS);
         public boolean tokenStyle;
+        /** Carried by the named placeholders (host-k7f3-0001), see {@link RunId}; empty: host-0001. */
+        String runId = "";
         /** Replace page and file names under /sites/<key>/ (off by default: they are what a diagnosis needs). */
         public boolean paths;
         /** Replace the value of every query parameter (off by default: parameters often explain the request). */
@@ -600,7 +604,7 @@ public final class Anonymizer {
         }
     }
 
-    private Anonymizer(Settings s, Collection<String> siteKeys) {
+    private static void check(Settings s) {
         for (String t : s.terms) {
             if (t.length() < 3) {
                 throw new IllegalArgumentException("refusing term '" + t + "': shorter than 3 characters would "
@@ -613,6 +617,10 @@ public final class Anonymizer {
                         + String.join(", ", EXTRA.keySet()));
             }
         }
+    }
+
+    private Anonymizer(Settings s, Collection<String> siteKeys) {
+        check(s);
         this.settings = s;
         this.domains = s.effectiveDomains();
         this.hostRe = s.hosts ? buildHostRe(domains) : null;
@@ -633,32 +641,34 @@ public final class Anonymizer {
         this.queryRe = queryPattern(s);
         this.keepRe = s.keep.isEmpty() ? null
                 : Pattern.compile(s.keep.stream().map(k -> "(?:" + k + ")").collect(Collectors.joining("|")), FLAGS);
-        this.pool = new Pool(s.tokenStyle);
-        this.hosts = new Named("host-%04d.example.invalid");
-        this.mails = new Named("user-%04d@example.invalid");
-        this.sites = new Named("site-%04d");
-        this.terms = new Named("term-%04d");
-        this.sessions = new Named("session-%04d", true);
-        this.cookies = new Named("cookie-%04d", true);
-        this.accounts = new Named("account-%04d", true);
+        String run = s.runId.isEmpty() ? "" : s.runId + "-";
+        this.pool = new Pool(s.tokenStyle, run);
+        this.hosts = new Named("host-" + run + "%04d.example.invalid");
+        this.mails = new Named("user-" + run + "%04d@example.invalid");
+        this.sites = new Named("site-" + run + "%04d");
+        this.terms = new Named("term-" + run + "%04d");
+        this.sessions = new Named("session-" + run + "%04d", true);
+        this.cookies = new Named("cookie-" + run + "%04d", true);
+        this.accounts = new Named("account-" + run + "%04d", true);
         this.uuids = new Named(UUID_PLACEHOLDER);
-        this.values = new Named("value-%04d", true);
-        this.segments = new Named("seg-%04d", true);
-        this.prefixes = new Named("ipprefix-%04d");
-        this.termWarnings = new ArrayList<>();
-        for (String t : s.terms) {
-            String lt = t.toLowerCase(Locale.ROOT);
-            for (String w : PLACEHOLDER_WORDS) {
-                if (w.contains(lt)) {
-                    termWarnings.add("term '" + t + "' also matches the placeholder word '" + w
-                            + "': placeholders in the output are rewritten too, correlation may break");
-                    break;
-                }
-            }
-        }
+        this.values = new Named("value-" + run + "%04d", true);
+        this.segments = new Named("seg-" + run + "%04d", true);
+        this.prefixes = new Named("ipprefix-" + run + "%04d");
+        this.termWarnings = termWarnings(s.terms);
         for (String a : s.extras()) {
             st.extra.put(a, 0);
         }
+    }
+
+    private static List<String> termWarnings(List<String> terms) {
+        List<String> warnings = new ArrayList<>();
+        for (String t : terms) {
+            String lt = t.toLowerCase(Locale.ROOT);
+            PLACEHOLDER_WORDS.stream().filter(w -> w.contains(lt)).findFirst().ifPresent(w -> warnings.add("term '" + t
+                    + "' also matches the placeholder word '" + w
+                    + "': placeholders in the output are rewritten too, correlation may break"));
+        }
+        return warnings;
     }
 
     private static List<String> byLengthDesc(List<String> l) {
@@ -949,7 +959,7 @@ public final class Anonymizer {
     }
 
     /** A value an earlier rule already replaced (JSESSIONID= is seen by cookies, sessions and jsessionid). */
-    static final Pattern PLACEHOLDER = Pattern.compile("(?:session|cookie|account|term|site|value|seg)-\\d{4,}|.*@example\\.invalid");
+    static final Pattern PLACEHOLDER = Pattern.compile("(?:session|cookie|account|term|site|value|seg)-(?:" + RunId.REGEX + "-)?\\d{4,}|.*@example\\.invalid");
 
     private String value(String v) {
         return PLACEHOLDER.matcher(v).matches() || "<redacted>".equals(v) ? v : values.get(v);

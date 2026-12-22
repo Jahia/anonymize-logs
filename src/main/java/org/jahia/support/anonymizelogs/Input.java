@@ -69,17 +69,27 @@ final class Input {
         }
     }
 
+    /** Reads one stream, such as stdin, decoded like a file; the stream is closed. */
+    static void forEachLine(InputStream in, LineConsumer consumer) throws IOException {
+        try (LineReader r = new LineReader(decode("stdin", in))) {
+            String line;
+            while ((line = r.next()) != null) {
+                consumer.accept(line);
+            }
+        }
+    }
+
     static Reader open(Path f) throws IOException {
         InputStream raw = Files.newInputStream(f);
         try {
-            return decode(f, raw);
+            return decode(f.toString(), raw);
         } catch (IOException | RuntimeException e) {
             raw.close(); // nothing returned: the caller cannot close it
             throw e;
         }
     }
 
-    private static Reader decode(Path f, InputStream raw) throws IOException {
+    private static Reader decode(String f, InputStream raw) throws IOException {
         InputStream in = new BufferedInputStream(raw, PEEK);
         in.mark(2);
         int b0 = in.read();
@@ -103,18 +113,7 @@ final class Input {
             skip = 3;
         }
         if (cs == StandardCharsets.UTF_8) {
-            // A few stray NUL bytes happen in real logs (binary content printed in a line); a binary file or a
-            // UTF-16 file without BOM has many. Refuse above 1 % of the first 64 KB.
-            int nul = 0;
-            for (int i = skip; i < head.length; i++) {
-                if (head[i] == 0) {
-                    nul++;
-                }
-            }
-            if (nul > 0 && nul * 100 > head.length - skip) {
-                throw new Config.UsageException(f + " looks binary (" + nul + " NUL bytes in the first "
-                        + (head.length - skip) + "): not a log export, nothing written");
-            }
+            refuseBinary(f, head, skip);
         }
         for (int i = 0; i < skip; i++) {
             in.read(); // BOM; InputStream.skipNBytes is Java 12+
@@ -123,6 +122,23 @@ final class Input {
                 .onMalformedInput(CodingErrorAction.REPLACE)
                 .onUnmappableCharacter(CodingErrorAction.REPLACE);
         return new InputStreamReader(in, dec);
+    }
+
+    /**
+     * A few stray NUL bytes happen in real logs (binary content printed in a line); a binary file or a
+     * UTF-16 file without BOM has many. Refuse above 1 % of the first 64 KB.
+     */
+    private static void refuseBinary(String f, byte[] head, int skip) {
+        int nul = 0;
+        for (int i = skip; i < head.length; i++) {
+            if (head[i] == 0) {
+                nul++;
+            }
+        }
+        if (nul > 0 && nul * 100 > head.length - skip) {
+            throw new Config.UsageException(f + " looks binary (" + nul + " NUL bytes in the first "
+                    + (head.length - skip) + "): not a log export, nothing written");
+        }
     }
 
     static boolean isSeparator(char c) {
