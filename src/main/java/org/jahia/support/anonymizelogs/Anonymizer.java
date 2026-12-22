@@ -138,7 +138,7 @@ public final class Anonymizer {
      * The labels a host name may start with, possibly none, so a bare apex (example.com) is caught as well as
      * www.example.com. Labels may start with '_' (SRV records: _ldap._tcp.dc.example.com).
      */
-    static final Pattern HOST_LABELS = Pattern.compile(HOST_START + "(?=[\\w-])(?:[A-Za-z0-9_][\\w-]*+\\.)*+", ICASE);
+    static final Pattern HOST_LABELS = Pattern.compile(HOST_START + "(?=[\\w-])(?:[a-z0-9_][\\w-]*+\\.)*+", ICASE);
     /** E-mail '@', also URL-encoded (j_username=jdoe%40acme.com). */
     static final String AT = "(?:@|%40)";
 
@@ -305,13 +305,13 @@ public final class Anonymizer {
      */
     /** Option --paths: the path under /sites/<key>/ in URLs and JCR paths, segment by segment. */
     static final Pattern X_SITE_PATH = Pattern.compile("(/sites/[^/\\s\"'?#\\[\\],;]+)((?:/[^/\\s\"'?#\\[\\],;]+)++)", FLAGS);
-    /** Render URLs resolved by server name, without /sites/: /cms/render/live/fr/glossary/tag, /cms/render/live/home/x.html.
-     *  Prefix and language (when present) kept. */
-    static final Pattern X_RENDER_PATH = Pattern.compile(
-            "(/cms/(?:render|edit|editframe|contribute|preview)/(?:live|default)"
+    /** Prefix and language (when present) of a render URL, kept. */
+    private static final String RENDER_PREFIX = "(/cms/(?:render|edit|editframe|contribute|preview)/(?:live|default)"
             // a URL that goes on with /sites/ is the job of X_SITE_PATH
-            + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)"
-            + "((?:/(?!sites/)[^/\\s\"'?#\\[\\],;]+)++)", FLAGS);
+            + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)";
+    /** Render URLs resolved by server name, without /sites/: /cms/render/live/fr/glossary/tag, /cms/render/live/home/x.html. */
+    static final Pattern X_RENDER_PATH = Pattern.compile(
+            RENDER_PREFIX + "((?:/(?!sites/)[^/\\s\"'?#\\[\\],;]+)++)", FLAGS);
     /** --paths: request paths of error dumps ("URL: /x", "resource: /x") and HTTP request lines ("GET /x HTTP/1.1"),
      *  vanity URLs included. Technical areas (/cms, /modules, /gwt, /repository, /engines) are left to the other rules. */
     static final Pattern X_REQUEST_PATH = Pattern.compile(
@@ -338,9 +338,7 @@ public final class Anonymizer {
     /** org.jahia.bin.Render prints the path between brackets, so JCR names with spaces stay in one segment. */
     static final Pattern X_RENDERED_BRACKET = Pattern.compile("(Rendered \\[)([^\\]\\r\\n]+)(\\])", ASCII);
     static final Pattern X_SITE_PATH_SPACES = Pattern.compile("(/sites/[^/\\]]+)((?:/[^/\\]?#]+)++)", FLAGS);
-    static final Pattern X_RENDER_PATH_SPACES = Pattern.compile(
-            "(/cms/(?:render|edit|editframe|contribute|preview)/(?:live|default)"
-            + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)((?:/(?!sites/)[^/\\]?#]+)++)", FLAGS);
+    static final Pattern X_RENDER_PATH_SPACES = Pattern.compile(RENDER_PREFIX + "((?:/(?!sites/)[^/\\]?#]+)++)", FLAGS);
 
     static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F])" + UUID_RE + "(?![0-9a-fA-F])", ASCII);
     static final String UUID_PLACEHOLDER = "00000000-0000-4000-8000-%012d";
