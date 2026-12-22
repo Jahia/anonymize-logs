@@ -4,6 +4,7 @@ target/
 *.log
 *.gz
 *.anonymized.*
+*.unanonymized.*
 *.conf
 # shared profiles: separate private repository, cloned into profiles/ (see README)
 /profiles/

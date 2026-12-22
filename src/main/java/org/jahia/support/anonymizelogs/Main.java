@@ -23,6 +23,7 @@ public final class Main {
 
     static final String HELP = String.join("\n",
             "usage: anonymize-logs [-p NAME | -c FILE] [options] FILE...",
+            "       anonymize-logs -u -m MAPPING [-o FILE|DIR] [-q] FILE...",
             "",
             "Anonymise a Datadog log export (CSV) before sharing it.",
             "",
@@ -37,6 +38,13 @@ public final class Main {
             "  and prints a report on stderr. Read the report: an anonymiser you do not",
             "  verify is worse than none.",
             "",
+            "UNANONYMIZE (-u), put the real values back from the mapping",
+            "  anonymize-logs -u -m 845.anonymized.map.txt ai-answer.txt",
+            "",
+            "  Writes ai-answer.unanonymized.txt (mode 600, real values). The input is an anonymised file or",
+            "  any text that quotes the placeholders, such as the answer of an AI agent. Lost for good: <redacted> values, and the",
+            "  letter case of hosts, e-mails, site keys, terms and UUIDs (restored in lower case).",
+            "",
             "WHAT IS REPLACED (stable placeholders, so counts and correlations still work)",
             "  addresses  IPv4 / IPv6                 -> RFC 5737, then 198.18.0.0/15; RFC 3849",
             "  hosts      FQDNs under a listed domain  -> host-NNNN.example.invalid",
@@ -44,6 +52,7 @@ public final class Main {
             "  sites      /sites/<key> + derived names -> site-NNNN (keys discovered automatically)",
             "  terms      listed strings, anywhere     -> term-NNNN (case-insensitive, inside words)",
             "  extras     ON by default, see EXTRAS    -> session-NNNN, cookie-NNNN, account-NNNN, ...",
+            "  Names also carry the id of the run, host-k7f3-0001: -u refuses the mapping of another run.",
             "",
             "CONFIGURATION FILE / PROFILES",
             "  Domains, terms and extras live in a file, so the command stays one argument.",
@@ -81,7 +90,9 @@ public final class Main {
             "      --sample-config    print an example profile and exit",
             "  -o, --out FILE|DIR     output file, - for stdout (default ./<name>.anonymized.<ext>);",
             "                         with several inputs, the output directory",
-            "  -m, --map-out FILE     mapping file (default: next to the output; none for stdin)",
+            "  -m, --map-out FILE     mapping file (default: next to the output; none for stdin);",
+            "                         an existing FILE is refused; with -u, the mapping to READ (also --map)",
+            "  -u, --unanonymize      put the real values back, needs -m",
             "      --no-map           do not write the mapping file",
             "  -q, --quiet            no report on stderr",
             "  -d, --domain DOMAIN    add a domain suffix; repeatable",
@@ -122,6 +133,10 @@ public final class Main {
         String config;
         String profile;
         boolean noConfig;
+        /** Put the real values back; {@link #mapOut} is then read, not written. */
+        boolean unanonymize;
+        /** Options given that only make sense when anonymising. */
+        List<String> anonymizeOnly = new ArrayList<>();
         boolean listProfiles;
         boolean sampleConfig;
         boolean help;
@@ -165,6 +180,9 @@ public final class Main {
         System.exit(code);
     }
 
+    static final java.util.Set<String> UNANONYMIZE_OPTIONS = java.util.Set.of("-u", "--unanonymize", "-h", "--help",
+            "-m", "--map", "--map-out", "-o", "--out", "-q", "--quiet", "-r", "--report");
+
     static Args parse(String[] argv) {
         Args a = new Args();
         boolean onlyFiles = false;
@@ -184,7 +202,11 @@ public final class Main {
                 value = arg.substring(eq + 1);
                 arg = arg.substring(0, eq);
             }
+            if (!UNANONYMIZE_OPTIONS.contains(arg)) {
+                a.anonymizeOnly.add(arg);
+            }
             switch (arg) {
+                case "-u": case "--unanonymize": a.unanonymize = true; break;
                 case "-h": case "--help": a.help = true; break;
                 case "--no-config": a.noConfig = true; break;
                 case "--list-profiles": a.listProfiles = true; break;
@@ -211,7 +233,7 @@ public final class Main {
                         case "-p": case "--profile": a.profile = value; break;
                         case "-c": case "--config": a.config = value; break;
                         case "-o": case "--out": a.out = value; break;
-                        case "-m": case "--map-out": a.mapOut = value; break;
+                        case "-m": case "--map": case "--map-out": a.mapOut = value; break;
                         case "-d": case "--domain": a.domains.add(value); break;
                         case "-t": case "--term": a.terms.add(value); break;
                         case "-s": case "--site": a.sites.add(value); break;
@@ -271,6 +293,12 @@ public final class Main {
         if (a.help) {
             stdout.print(HELP);
             return 0;
+        }
+        if (a.unanonymize) {
+            if (!a.anonymizeOnly.isEmpty()) {
+                throw new Config.UsageException("not usable with -u: " + String.join(", ", a.anonymizeOnly));
+            }
+            return Deanonymizer.run(a, stdout, stderr);
         }
         if (a.sampleConfig) {
             stdout.print(Config.SAMPLE);
@@ -391,6 +419,13 @@ public final class Main {
             }
         }
 
+        // A forgotten -u would replace the only way back to the real values. The default name can still be rewritten:
+        // running the same command again is normal, and the report says so.
+        if (a.mapOut != null && mapOut != null && Files.isRegularFile(Paths.get(mapOut))) {
+            throw new Config.UsageException("the mapping " + mapOut + " already exists, nothing written: add -u to put the"
+                    + " real values back from it, or give another -m FILE to anonymise");
+        }
+
         // Fail before writing anything: a partly read input that exits 0 hands you a file you believe is clean.
         for (String f : a.files) {
             if (!"-".equals(f) && !Files.isRegularFile(Paths.get(f))) {
@@ -419,17 +454,20 @@ public final class Main {
             // It also fails early on binary input and checks the input is not empty.
             java.util.Set<String> siteKeys = new java.util.LinkedHashSet<>();
             boolean[] content = {false};
+            RunId runId = new RunId(s, a.threads <= 1);
             Input.forEachLine(inputs, line -> {
                 if (!content[0] && !line.isBlank()) {
                     content[0] = true;
                 }
                 s.discoverSitesIn(line, siteKeys);
+                runId.line(line);
             });
             if (!content[0]) {
                 throw new Config.UsageException("input is empty, nothing written");
             }
             siteKeys.addAll(s.sites ? s.extraSites : List.of());
 
+            s.runId = runId.get(s.terms, siteKeys);
             Anonymizer an;
             try {
                 an = s.anonymizer(siteKeys);
@@ -667,6 +705,18 @@ public final class Main {
         return Files.createTempFile(dir, "." + target.getFileName() + ".", ".tmp");
     }
 
+    /** Like {@link #tempNextTo}, mode 600: for a file that holds real values. */
+    static Path privateTempNextTo(Path target) throws IOException {
+        Path dir = target.toAbsolutePath().getParent();
+        String prefix = "." + target.getFileName() + ".";
+        try {
+            return Files.createTempFile(dir, prefix, ".tmp",
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        } catch (UnsupportedOperationException e) {
+            return Files.createTempFile(dir, prefix, ".tmp"); // non-POSIX file system (Windows)
+        }
+    }
+
     /** Created with mode 600 from the start (temp file in the same folder, then moved), not chmod-ed afterwards. */
     static void writeMap(Path p, Anonymizer an) throws IOException {
         StringBuilder sb = new StringBuilder("# re-identification map, handle as sensitive\nkind,original,placeholder\n");
@@ -675,14 +725,7 @@ public final class Main {
                 sb.append(kind.getKey()).append(',').append(csv(e.getKey())).append(',').append(csv(e.getValue())).append('\n');
             }
         }
-        Path dir = p.toAbsolutePath().getParent();
-        Path tmp;
-        try {
-            tmp = Files.createTempFile(dir, "." + p.getFileName() + ".", ".tmp",
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-        } catch (UnsupportedOperationException e) {
-            tmp = Files.createTempFile(dir, "." + p.getFileName() + ".", ".tmp"); // non-POSIX file system (Windows)
-        }
+        Path tmp = privateTempNextTo(p);
         try {
             Files.write(tmp, sb.toString().getBytes(StandardCharsets.UTF_8), StandardOpenOption.TRUNCATE_EXISTING);
             Files.move(tmp, p, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -743,6 +786,7 @@ public final class Main {
             e.println("output      : " + out);
             e.println("mapping     : " + (mapOut == null ? "not written" + ("-".equals(inputs.get(0)) ? " (stdin: use -m FILE)" : "")
                     : mapOut + "  (never share this file)"));
+            e.println("run id      : " + an.settings.runId + "  (in the names: host-" + an.settings.runId + "-0001)");
             e.println("domains     : " + String.join(", ", an.domains));
             e.println("terms       : " + terms.size() + " listed");
             e.println("extras      : " + (an.settings.without.isEmpty() ? "all" : "all except " + String.join(", ", an.settings.without)));

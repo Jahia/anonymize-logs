@@ -36,6 +36,10 @@ class MainTest {
         return Files.writeString(tmp.resolve(name), content);
     }
 
+    private static String withoutRunId(String text) {
+        return text.replaceAll("-" + RunId.REGEX + "-(\\d{4})", "-$1");
+    }
+
     private String s(Path p) {
         return p.toString();
     }
@@ -124,7 +128,7 @@ class MainTest {
         Path o = tmp.resolve("o.csv");
         assertEquals(0, run("--no-config", "-q", "--no-map", "-k", "^127\\.", "-k", "^192\\.168\\.", "-d", "*.acme.com",
                 "-o", s(o), s(in)));
-        assertEquals("127.0.0.1 192.0.2.1 192.168.1.1 host-0001.example.invalid\n", Files.readString(o));
+        assertEquals("127.0.0.1 192.0.2.1 192.168.1.1 host-0001.example.invalid\n", withoutRunId(Files.readString(o)));
     }
 
     @Test
@@ -135,13 +139,14 @@ class MainTest {
 
     @Test
     void reportWarnsWhenOverwritingAnExistingMap() throws IOException {
-        Path in = csv("a.csv", "x 10.1.2.3\n");
-        Path o = tmp.resolve("o.csv");
-        Path m = tmp.resolve("m.csv");
-        run("--no-config", "-o", s(o), "-m", s(m), s(in));
+        // Default mapping name: the same command can be run again. An explicit -m is refused, see DeanonymizerTest.
+        Path a = csv("a.csv", "x 10.1.2.3\n");
+        Path b = csv("b.csv", "x 10.1.2.4\n");
+        Path dir = tmp.resolve("out");
+        run("--no-config", "-o", s(dir), s(a), s(b));
         err.reset();
-        run("--no-config", "-o", s(o), "-m", s(m), s(in));
-        assertTrue(err.toString().contains("overwritten"), err.toString());
+        run("--no-config", "-o", s(dir), s(a), s(b));
+        assertTrue(err.toString().contains("overwritten mapping"), err.toString());
     }
 
     @Test
@@ -191,7 +196,7 @@ class MainTest {
         List<String> b = Files.readAllLines(par);
         assertEquals(a.size(), b.size());
         java.util.regex.Pattern ph = java.util.regex.Pattern.compile(
-                "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|user-\\d+@example\\.invalid|session-\\d+|cookie-\\d+");
+                "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|(?:user|session|cookie)-" + RunId.REGEX + "-\\d+(?:@example\\.invalid)?");
         java.util.Map<String, String> fwd = new java.util.HashMap<>();
         java.util.Map<String, String> back = new java.util.HashMap<>();
         for (int i = 0; i < a.size(); i++) {
@@ -219,9 +224,9 @@ class MainTest {
         Files.writeString(logs.resolve("jahia.anonymized.log-20260827"), "old output 192.0.2.1\n");
         Path out = tmp.resolve("out");
         assertEquals(0, run("--no-config", "-o", s(out), s(logs)));
-        assertEquals("day1 from 192.0.2.1 user=[account-0001]\n", Files.readString(out.resolve("jahia.anonymized.log-20260828")));
+        assertEquals("day1 from 192.0.2.1 user=[account-0001]\n", withoutRunId(Files.readString(out.resolve("jahia.anonymized.log-20260828"))));
         assertEquals("day2 from 192.0.2.1 user=[account-0001] and 192.0.2.2\n",
-                Files.readString(out.resolve("jahia.anonymized.log-20260829")));
+                withoutRunId(Files.readString(out.resolve("jahia.anonymized.log-20260829"))));
         assertFalse(Files.exists(out.resolve("jahia.anonymized.anonymized.log-20260827")), "old output re-processed");
         assertTrue(Files.readString(out.resolve("anonymize-logs.map.csv")).contains("address,10.9.9.9,192.0.2.2"));
         assertTrue(err.toString().contains("skipped"), err.toString());

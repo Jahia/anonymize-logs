@@ -90,7 +90,7 @@ class AnonymizerTest {
 
     @Test
     void addressPoolOverflowsIntoBenchmarkRange() {
-        Anonymizer.Pool pool = new Anonymizer.Pool(false);
+        Anonymizer.Pool pool = new Anonymizer.Pool(false, "");
         int doc = Anonymizer.Pool.DOC_V4;
         assertEquals(762, doc);
         String last = null;

@@ -47,6 +47,18 @@ anonymize-logs -p acme -o node1-anonymized node1/
 
 One input gives one output next to the input's name in the current directory. Several inputs or a directory give one output per file (in `.` or `-o DIR`) and **one** mapping for all of them.
 
+### Put the real values back
+
+Typical case: an AI agent analysed the anonymised logs, and its answer must name the real hosts, users and addresses before it goes to the customer. It works the same on an anonymised log.
+
+```bash
+anonymize-logs -u -m 845.anonymized.map.txt ai-answer.txt
+```
+
+This writes `ai-answer.unanonymized.txt` (mode 600) in the current directory; `-o` changes it, `-o -` prints to stdout. It holds customer data again: only for **that** customer, never back to an AI tool. Placeholders written `Host-k7f3-0001` or without their `.example.invalid` ending are recognised too. Use the mapping of the same run: another one is refused, unless the text only holds addresses and UUIDs, which carry no run id. In that case check the mapping yourself.
+
+Not restored: `<redacted>` secrets (never in the mapping) and the hash folders of user paths (`/users/00/00/00/`). Hosts, e-mails, site keys, terms and UUIDs come back in lower case. `CHECK:` lines list the placeholders the mapping does not know.
+
 ### Read the report
 
 The report on stderr says what was used and replaced, then ends with:
@@ -140,6 +152,8 @@ Lookup order, first found wins: `--config FILE`, then `-p NAME` (personal folder
 | every e-mail | `user-0001@example.invalid` | extra `emails` |
 | UUIDs (JCR ids, jExperience profiles) | `00000000-0000-4000-8000-000000000001` | extra `uuids` |
 
+**Run id.** Names carry the id of the run, left out of this table: `host-k7f3-0001.example.invalid`, `account-k7f3-0001`. A placeholder cannot be mistaken for a real name, and `-u` refuses the mapping of another run. Addresses and UUIDs must stay valid, so they carry no id. The id is random; with `-j 1` it depends only on the input and the options.
+
 Every format with a real before/after example: **[docs/FORMATS.md](docs/FORMATS.md)**.
 
 **Page and file names** stay by default: which page fails is usually the answer. With `--paths`, under `/sites/<key>/`, in render URLs without it (`/cms/render/live/fr/…`, the site being resolved by the server name), and in request paths of error dumps (`URL: /…`, `resource: /…`) HTTP request lines (`GET /de/… HTTP/1.1`, vanity URLs included) and full URLs whose host is not public (referers), each content segment becomes a stable `seg-NNNN`, keeping the structure, Jahia folders (`home`, `files`, `contents`…), `j:`/`jcr:` names and the file extension: `/sites/site-0001/files/seg-0003/seg-0004.pdf`.
@@ -173,7 +187,9 @@ anonymize-logs [-p NAME | -c FILE] [options] FILE|DIR...
       --list-profiles    list the profiles and exit
       --sample-config    print an example profile and exit
   -o, --out FILE|DIR     output file, - for stdout; a directory with several inputs
-  -m, --map-out FILE     mapping file (default: next to the output; none for stdin)
+  -m, --map-out FILE     mapping file (default: next to the output; none for stdin);
+                         an existing FILE is refused; with -u, the mapping to read (also --map)
+  -u, --unanonymize      put the real values back, needs -m
       --no-map           do not write the mapping
   -q, --quiet            no report
   -d, --domain DOMAIN    add a domain                  } repeatable, added to the profile
@@ -218,10 +234,12 @@ In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh th
 | `src/main/java/.../Input.java` | streamed reading: gzip, UTF-16, line splitting, joining files |
 | `src/main/java/.../Config.java` | profile lookup and parsing |
 | `src/main/java/.../Anonymizer.java` | rules, placeholders, statistics |
+| `src/main/java/.../Deanonymizer.java` | option `-u`: mapping reader and restoration; a new placeholder shape must be added to its pattern |
+| `src/main/java/.../RunId.java` | the id of the run carried by the placeholders |
 | `src/main/java/.../Ip.java` | strict IPv4/IPv6 parsing and formatting, no DNS |
 | `src/main/resources/public-hosts.txt` | hosts kept visible in URLs: Jahia, its dependencies, standards |
 | `src/main/resources/jahia-versions.txt` | Jahia versions never taken for addresses: released ones and the numbered milestones of `Jahia/jahia-private` |
-| `src/test/java/...` | `AnonymizerTest` (rules), `AuditRegressionTest` (one test per leak found), `MainTest` (end to end), `ConfigTest` (profiles), `FormatsDocTest` (docs) |
+| `src/test/java/...` | `AnonymizerTest` (rules), `AuditRegressionTest` (one test per leak found), `MainTest` (end to end), `DeanonymizerTest` (option `-u`), `ConfigTest` (profiles), `FormatsDocTest` (docs) |
 | `docs/` | `FORMATS.md` and the script and examples that generate it |
 | `examples/acme.conf` | example profile, the output of `--sample-config`, checked by the build |
 | `profiles/` | clone of `Jahia/anonymize-logs-profiles` (shared customer profiles), ignored by git |
