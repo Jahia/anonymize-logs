@@ -57,7 +57,7 @@ anonymize-logs -u -m 845.anonymized.map.txt ai-answer.txt
 
 This writes `ai-answer.unanonymized.txt` (mode 600) in the current directory; `-o` changes it, `-o -` prints to stdout. It holds customer data again: only for **that** customer, never back to an AI tool. Placeholders written `Host-k7f3-0001` or without their `.example.invalid` ending are recognised too. Use the mapping of the same run: another one is refused, unless the text only holds addresses and UUIDs, which carry no run id. In that case check the mapping yourself.
 
-Not restored: `<redacted>` secrets (never in the mapping) and the hash folders of user paths (`/users/00/00/00/`). Hosts, e-mails, site keys, terms and UUIDs come back in lower case. `CHECK:` lines list the placeholders the mapping does not know.
+Not restored: `<redacted>` secrets (never in the mapping) and the hash folders of user paths (`/users/00/00/00/`). An e-mail written with `%40` comes back with `@`. Hosts, e-mails, site keys, terms and UUIDs come back in lower case. `CHECK:` lines list the placeholders the mapping does not know.
 
 ### Read the report
 
@@ -180,6 +180,7 @@ Also accepted: plain log files (`jahia.log`, rotated `jahia.log-20260828…`), g
 
 ```text
 anonymize-logs [-p NAME | -c FILE] [options] FILE|DIR...
+anonymize-logs -u -m MAPPING [-o FILE|DIR] [-q] FILE...
 
   -p, --profile NAME     profile NAME.conf (personal folder, then profiles/)
   -c, --config FILE      any configuration file
@@ -250,6 +251,6 @@ In the docs, keep shell blocks free of trailing `# comments`: pasted into zsh th
 SonarQube project `Jahia_anonymize-logs_7c07532d-a356-41df-b2f7-6d18e995afff` on sonarqube.jahia.com (key and URL in `pom.xml`). The token comes from your Keychain, never from the command line. Create a *User Token* in My Account > Security. For a pull request, add `-Dsonar.pullrequest.key=N -Dsonar.pullrequest.branch=BRANCH -Dsonar.pullrequest.base=main`, otherwise the analysis replaces the one of `main`.
 
 ```bash
-security add-generic-password -a "$USER" -s sonarqube.jahia.com -w
+security add-generic-password -U -a "$USER" -s sonarqube.jahia.com -w
 SONAR_TOKEN="$(security find-generic-password -a "$USER" -s sonarqube.jahia.com -w)" mvn clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
 ```

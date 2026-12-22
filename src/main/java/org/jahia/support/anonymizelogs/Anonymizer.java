@@ -134,6 +134,11 @@ public final class Anonymizer {
     static final String DOMAIN_END = "(?-i:(?![a-z0-9-]))";
     /** Start of a host name: not inside a longer name, or right after a URL-encoded byte (https%3A%2F%2Facme.com). */
     static final String HOST_START = "(?:(?<![\\w.-])|(?<=%[0-9A-Fa-f]{2}))";
+    /**
+     * The labels a host name may start with, possibly none, so a bare apex (example.com) is caught as well as
+     * www.example.com. Labels may start with '_' (SRV records: _ldap._tcp.dc.example.com).
+     */
+    static final Pattern HOST_LABELS = Pattern.compile(HOST_START + "(?=[\\w-])(?:[A-Za-z0-9_][\\w-]*+\\.)*+", ICASE);
     /** E-mail '@', also URL-encoded (j_username=jdoe%40acme.com). */
     static final String AT = "(?:@|%40)";
 
@@ -225,7 +230,7 @@ public final class Anonymizer {
     static final Pattern X_USER_PARAM = Pattern.compile(
             "(?i)((?<![\\w-])(?:j_)?(?:user|username|login)=\\[?)([^\\]\\s&\"',;\\\\})]+)", FLAGS);
     /** org.jahia.services.usermanager.JahiaUserImpl@e7b199f8: a Java object reference, not an account name. */
-    static final Pattern JAVA_OBJECT_REF = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)+@[0-9a-f]{1,16}", ASCII);
+    static final Pattern JAVA_OBJECT_REF = Pattern.compile("[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)++@[0-9a-f]{1,16}", ASCII);
     /** Jackrabbit audit log: "jdoe@default:/sites/...", "jdoe@default:null", "jdoe@null:/system/..." (user @ workspace :). */
     static final Pattern X_JCR_AUDIT_USER = Pattern.compile("(?<![\\p{L}\\p{N}._%+-])([\\p{L}\\p{N}._%+-]+)(@(?:default|live|null):)",
             FLAGS);
@@ -294,15 +299,19 @@ public final class Anonymizer {
         return false;
     }
 
+    /*
+     * Repeated groups are possessive ("++"): Java runs them in a loop. A plain "+" recurses once per segment and
+     * overflows the stack on a very deep path (about 2000 segments), which stopped the whole run.
+     */
     /** Option --paths: the path under /sites/<key>/ in URLs and JCR paths, segment by segment. */
-    static final Pattern X_SITE_PATH = Pattern.compile("(/sites/[^/\\s\"'?#\\[\\],;]+)((?:/[^/\\s\"'?#\\[\\],;]+)+)", FLAGS);
+    static final Pattern X_SITE_PATH = Pattern.compile("(/sites/[^/\\s\"'?#\\[\\],;]+)((?:/[^/\\s\"'?#\\[\\],;]+)++)", FLAGS);
     /** Render URLs resolved by server name, without /sites/: /cms/render/live/fr/glossary/tag, /cms/render/live/home/x.html.
      *  Prefix and language (when present) kept. */
     static final Pattern X_RENDER_PATH = Pattern.compile(
             "(/cms/(?:render|edit|editframe|contribute|preview)/(?:live|default)"
             // a URL that goes on with /sites/ is the job of X_SITE_PATH
             + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)"
-            + "((?:/(?!sites/)[^/\\s\"'?#\\[\\],;]+)+)", FLAGS);
+            + "((?:/(?!sites/)[^/\\s\"'?#\\[\\],;]+)++)", FLAGS);
     /** --paths: request paths of error dumps ("URL: /x", "resource: /x") and HTTP request lines ("GET /x HTTP/1.1"),
      *  vanity URLs included. Technical areas (/cms, /modules, /gwt, /repository, /engines) are left to the other rules. */
     static final Pattern X_REQUEST_PATH = Pattern.compile(
@@ -328,10 +337,10 @@ public final class Anonymizer {
     static final Pattern FILE_EXTENSION = Pattern.compile("\\.[A-Za-z][A-Za-z0-9]{0,4}$", ASCII);
     /** org.jahia.bin.Render prints the path between brackets, so JCR names with spaces stay in one segment. */
     static final Pattern X_RENDERED_BRACKET = Pattern.compile("(Rendered \\[)([^\\]\\r\\n]+)(\\])", ASCII);
-    static final Pattern X_SITE_PATH_SPACES = Pattern.compile("(/sites/[^/\\]]+)((?:/[^/\\]?#]+)+)", FLAGS);
+    static final Pattern X_SITE_PATH_SPACES = Pattern.compile("(/sites/[^/\\]]+)((?:/[^/\\]?#]+)++)", FLAGS);
     static final Pattern X_RENDER_PATH_SPACES = Pattern.compile(
             "(/cms/(?:render|edit|editframe|contribute|preview)/(?:live|default)"
-            + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)((?:/(?!sites/)[^/\\]?#]+)+)", FLAGS);
+            + "(?!(?:/[a-z]{2}(?:_[A-Z]{2})?)?/sites/)(?:/[a-z]{2}(?:_[A-Z]{2})?(?=/))?)((?:/(?!sites/)[^/\\]?#]+)++)", FLAGS);
 
     static final Pattern X_UUID = Pattern.compile("(?<![0-9a-fA-F])" + UUID_RE + "(?![0-9a-fA-F])", ASCII);
     static final String UUID_PLACEHOLDER = "00000000-0000-4000-8000-%012d";
@@ -692,14 +701,12 @@ public final class Anonymizer {
                 + DOMAIN_END, ICASE);
     }
 
+    /** A listed domain, to be tried after each label of a {@link #HOST_LABELS} run. */
     static Pattern buildHostRe(List<String> domains) {
         if (domains.isEmpty()) {
             return null;
         }
-        // Leading label optional, so a bare apex (example.com) is caught as well as www.example.com.
-        // Labels may start with '_' (SRV records: _ldap._tcp.dc.example.com).
-        return Pattern.compile(HOST_START + "((?:[A-Za-z0-9_][\\w-]*\\.)*(?:" + alternation(domains) + "))" + DOMAIN_END,
-                ICASE);
+        return Pattern.compile("(?:" + alternation(domains) + ")" + DOMAIN_END, ICASE);
     }
 
     static Pattern buildSiteRe(Collection<String> keys) {
@@ -1153,10 +1160,40 @@ public final class Anonymizer {
         if (hostRe == null) {
             return text;
         }
-        return hostRe.matcher(text).replaceAll(m -> {
-            st.hosts++;
-            return Matcher.quoteReplacement(hosts.get(m.group(1)));
-        });
+        Matcher labels = HOST_LABELS.matcher(text);
+        Matcher domain = hostRe.matcher(text);
+        StringBuilder out = new StringBuilder(text.length());
+        int copied = 0;
+        int from = 0;
+        while (from < text.length() && labels.find(from)) {
+            int end = hostEnd(text, domain, labels.start(), labels.end());
+            if (end < 0) {
+                from = labels.start() + 1;
+            } else {
+                st.hosts++;
+                out.append(text, copied, labels.start()).append(hosts.get(text.substring(labels.start(), end)));
+                copied = end;
+                from = end;
+            }
+        }
+        return out.append(text, copied, text.length()).toString();
+    }
+
+    /**
+     * End of the longest host name starting at {@code start}, or -1: the last label of the run after which a listed
+     * domain follows. A loop, not a regex "(label.)*domain": that one overflows the stack on thousands of labels.
+     */
+    private static int hostEnd(String text, Matcher domain, int start, int labelsEnd) {
+        int pos = labelsEnd;
+        while (true) {
+            if (domain.region(pos, text.length()).lookingAt()) {
+                return domain.end();
+            }
+            if (pos <= start) {
+                return -1;
+            }
+            pos = Math.max(start, text.lastIndexOf('.', pos - 2) + 1);
+        }
     }
 
     /** Digit, dot, digit: no IPv4 and no artifact version without it. */

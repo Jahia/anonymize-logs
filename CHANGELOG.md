@@ -25,6 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Shared profiles moved to the private repository `Jahia/anonymize-logs-profiles`, cloned into `profiles/` (ignored by git). The build still checks the profiles of that clone, and skips the check without it.
 
+### Fixed
+
+- A line with a very deep path (`--paths`) or host name, about 2000 segments, no longer stops the run with a stack overflow.
+
 ## [1.0.0] - 2026-11-05
 
 First release: anonymise Jahia logs and Datadog exports before they leave the customer's environment. Fixes made during development are in the git history, not here.
