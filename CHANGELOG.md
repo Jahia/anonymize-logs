@@ -5,28 +5,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
+## [2.0.0] - 2026-12-22
 
-- Option `-u` / `--unanonymize`: puts the real values back into an anonymised file, or any text quoting its placeholders, from the mapping given with `-m`. The output is `<name>.unanonymized.<ext>`, mode 600.
-- Named placeholders carry the id of the run: `host-k7f3-0001.example.invalid`, `account-k7f3-0001`, `<ip-k7f3-0001>`. `-u` refuses the mapping of another run; mappings written without id still work. Addresses and UUIDs carry no id. Scripts that match `host-NNNN` in the output must be adapted.
-- Without `-u`, a mapping given with `-m` that already exists is refused instead of overwritten. The default mapping name is still rewritten on a new run.
-- Extra `params` (on by default): personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) become `value-NNNN`. HTTP quality values (`accept-language: en;q=0.9`) are not touched.
-- Extra `urlhosts` (on by default): hosts in `http(s)://` URLs, also URL-encoded, become `host-NNNN` unless they belong to Jahia, its dependencies or the standards they use (`public-hosts.txt`, built from the Jahia code and its dependencies). Shared hosting domains are never kept.
-- Option `--paths`: page and file names under `/sites/<key>/` and in render URLs without it (`/cms/render/live/fr/…`, also without a language: `/cms/render/live/home/…`) and in request paths of error dumps (`URL:`, `resource:`) and HTTP request lines become `seg-NNNN` (names with spaces included, in the render log's `Rendered [...]`), keeping the structure, Jahia folders, language, numbers and file extensions. Off by default.
-- Browser versions in User-Agent headers (`Chrome/99.0.100.51`) are no longer taken for IP addresses The product token must start a User-Agent word: `/api/Mobile/10.1.2.3` or `MyVersion/10.1.2.3` still have their address replaced.
-- haproxy captures: IPv4-mapped IPv6 clients (`::ffff:85.12.34.56`) keep the `::ffff:` prefix and get the same placeholder as the plain IPv4; truncated addresses at the end of a capture field (`,51.103.104.|`, or `,51.103.104|` right after another address) become `ipprefix-NNNN`.
-- Extra `params` also covers ad and e-mail click ids (`fbclid`, `gclid`, `msclkid`, `ttclid`, `igshid`, `_hsenc`, `mc_eid`…). Campaign parameters (`utm_*`) stay.
-- `--paths` also covers the path of full URLs (referers, redirects) whose host is not a public one.
-- Option `--all-params` (off by default) and profile section `[params]` (names with `*` wildcards, e.g. `acme_*`): query parameter values become `value-NNNN`, names kept, a `#` in the value included (`2026#7CBRAND`, '#' used instead of '%'). Values already replaced by another rule (accounts, sessions, secrets) keep their placeholder.
-- Extra `urlhosts` also covers host headers of request dumps, where the host has no scheme: `host:`, `x-host:`, `x-forwarded-host:`, `x-forwarded-server:`, `x-original-host:`, `cookieDomain=`.
-- Example profile `examples/acme.conf` (invented values), the output of `--sample-config`, kept in step by the build.
+Puts the real values back into the answer of an AI agent, and hides more by default. The output format changes: read *How to upgrade*.
+
+### How to upgrade
+
+1. Update the tool: `git pull && mvn package`, or replace the jar with the one of the release.
+2. Check the profiles: `anonymize-logs --list-profiles` must show the shared ones. If not, clone them: `git clone https://github.com/Jahia/anonymize-logs-profiles.git profiles`. **Without the profile, the customer's names stay visible in the output.**
+3. Adapt the scripts that look for `host-0001`, `account-0001`…: names now carry the id of the run, `host-k7f3-0001`. Two runs give different names to the same value: to correlate several files, anonymise them in one run.
+4. If you use `-m FILE`, give a new name for each run: an existing file is refused. Without `-m`, nothing changes.
+5. Keep the mappings written by 1.0.0: `-u` reads them, for the files anonymised with them.
+6. If you need a value that is now hidden, and know where the file goes: `-w params` or `-w urlhosts`.
 
 ### Changed
 
+- **Breaking:** named placeholders carry the id of the run: `host-k7f3-0001.example.invalid`, `account-k7f3-0001`, `<ip-k7f3-0001>`. A placeholder cannot be mistaken for a real name, and `-u` refuses the mapping of another run. Addresses and UUIDs must stay valid and carry no id.
+- **Breaking:** a mapping given with `-m` that already exists is refused instead of overwritten. The default mapping name is still rewritten on a new run.
+- **More is hidden by default**, extra `params`: personal values in URLs and JSON (`q`, `search`, `firstname`, `lastname`, `phone`, `address`, `city`, `message`…) become `value-NNNN`. HTTP quality values (`accept-language: en;q=0.9`) are not touched.
+- Extra `params` also covers ad and e-mail click ids (`fbclid`, `gclid`, `msclkid`, `ttclid`, `igshid`, `_hsenc`, `mc_eid`…). Campaign parameters (`utm_*`) stay.
+- **More is hidden by default**, extra `urlhosts`: hosts in `http(s)://` URLs, also URL-encoded, become `host-NNNN` unless they belong to Jahia, its dependencies or the standards they use (`public-hosts.txt`, built from the Jahia code and its dependencies). Shared hosting domains are never kept.
+- Extra `urlhosts` also covers host headers of request dumps, where the host has no scheme: `host:`, `x-host:`, `x-forwarded-host:`, `x-forwarded-server:`, `x-original-host:`, `cookieDomain=`.
 - Shared profiles moved to the private repository `Jahia/anonymize-logs-profiles`, cloned into `profiles/` (ignored by git). The build still checks the profiles of that clone, and skips the check without it.
+
+### Added
+
+- Option `-u` / `--unanonymize`: puts the real values back into an anonymised file, or any text quoting its placeholders, from the mapping given with `-m`. The output is `<name>.unanonymized.<ext>`, mode 600.
+- Option `--paths`: page and file names under `/sites/<key>/` and in render URLs without it (`/cms/render/live/fr/…`, also without a language: `/cms/render/live/home/…`) and in request paths of error dumps (`URL:`, `resource:`) and HTTP request lines become `seg-NNNN` (names with spaces included, in the render log's `Rendered [...]`), keeping the structure, Jahia folders, language, numbers and file extensions. Off by default.
+- `--paths` also covers the path of full URLs (referers, redirects) whose host is not a public one.
+- Option `--all-params` (off by default) and profile section `[params]` (names with `*` wildcards, e.g. `acme_*`): query parameter values become `value-NNNN`, names kept, a `#` in the value included (`2026#7CBRAND`, '#' used instead of '%'). Values already replaced by another rule (accounts, sessions, secrets) keep their placeholder.
+- haproxy captures: IPv4-mapped IPv6 clients (`::ffff:85.12.34.56`) keep the `::ffff:` prefix and get the same placeholder as the plain IPv4; truncated addresses at the end of a capture field (`,51.103.104.|`, or `,51.103.104|` right after another address) become `ipprefix-NNNN`.
+- Example profile `examples/acme.conf` (invented values), the output of `--sample-config`, kept in step by the build.
 
 ### Fixed
 
+- Browser versions in User-Agent headers (`Chrome/99.0.100.51`) are no longer taken for IP addresses. The product token must start a User-Agent word: `/api/Mobile/10.1.2.3` or `MyVersion/10.1.2.3` still have their address replaced.
 - A line with a very deep path (`--paths`) or host name, about 2000 segments, no longer stops the run with a stack overflow.
 
 ## [1.0.0] - 2026-11-05
@@ -71,5 +84,6 @@ First release: anonymise Jahia logs and Datadog exports before they leave the cu
 - Tests for every rule, one regression test per leak found on real logs, end-to-end tests of the command line.
 - SonarQube project configured in `pom.xml`; quality gate passing.
 
-[Unreleased]: https://github.com/Jahia/anonymize-logs/compare/1_0_0...HEAD
+[Unreleased]: https://github.com/Jahia/anonymize-logs/compare/2_0_0...HEAD
+[2.0.0]: https://github.com/Jahia/anonymize-logs/compare/1_0_0...2_0_0
 [1.0.0]: https://github.com/Jahia/anonymize-logs/tree/1_0_0
